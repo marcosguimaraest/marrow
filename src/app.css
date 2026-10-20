@@ -1,0 +1,39 @@
+@import url('https://fonts.googleapis.com/css2?family=Epilogue:ital,wght@0,400;0,600;0,700;0,800;0,900;1,400;1,700&family=JetBrains+Mono:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-surface text-on-surface font-body antialiased selection:bg-tertiary-fixed selection:text-tertiary;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+  }
+}
+
+/* Grid Notebook Background Texture */
+.bg-grid-notebook {
+  background-color: #fcf9f0;
+  background-image: 
+    linear-gradient(to right, rgba(38, 78, 54, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(38, 78, 54, 0.06) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* Diagonal Hatching Pattern for Technical Pause */
+.hatch-pattern {
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgba(217, 119, 6, 0.35),
+    rgba(217, 119, 6, 0.35) 6px,
+    rgba(254, 243, 199, 0.8) 6px,
+    rgba(254, 243, 199, 0.8) 12px
+  );
+}
+
+/* Brutalist Button Active Press Behavior */
+.btn-brutal {
+  @apply transition-all active:translate-x-[2px] active:translate-y-[2px] active:shadow-none;
+}

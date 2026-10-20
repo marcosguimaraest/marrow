@@ -1,0 +1,164 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { InMemorySessionRepository } from '../infra/in-memory-session-repository';
+import type { IAudioService } from '../domain/audio-service';
+import type { INotificationService } from '../domain/notification-service';
+import { SessionService } from './session-service';
+
+describe('SessionService (TDD)', () => {
+  let repository: InMemorySessionRepository;
+  let audioService: IAudioService;
+  let notificationService: INotificationService;
+  let sessionService: SessionService;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    repository = new InMemorySessionRepository();
+    audioService = {
+      playHonk: vi.fn(),
+      playTimerComplete: vi.fn(),
+      playPauseAlert: vi.fn(),
+    };
+    notificationService = {
+      notify: vi.fn().mockResolvedValue(undefined),
+    };
+
+    sessionService = new SessionService({
+      repository,
+      audioService,
+      notificationService,
+      getCurrentDate: () => '2026-10-20',
+      getCurrentISO: () => '2026-10-20T14:15:00.000Z',
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('should start a new session, save to repository, and trigger HONK audio', async () => {
+    const session = await sessionService.startSession({
+      mission: 'Refatorar módulo de autenticação',
+      territory: 'TRABALHO_PROFUNDO',
+      plannedDurationSec: 2700,
+      shieldEnabled: true,
+    });
+
+    expect(session.id).toBeDefined();
+    expect(session.status).toBe('RUNNING');
+    expect(session.plannedDurationSec).toBe(2700);
+    expect(audioService.playHonk).toHaveBeenCalledTimes(1);
+
+    const saved = await repository.findById(session.id);
+    expect(saved).not.toBeNull();
+    expect(saved?.status).toBe('RUNNING');
+  });
+
+  it('should freeze focus and count pause time when pauseSession is called', async () => {
+    await sessionService.startSession({
+      mission: 'Estudar arquitetura',
+      territory: 'ESTUDO_LEITURA',
+      plannedDurationSec: 60,
+    });
+
+    // Run focus for 10 seconds
+    vi.advanceTimersByTime(10000);
+
+    // Enter defined technical pause (15m)
+    sessionService.pauseSession({ mode: 'defined', durationMin: 15 });
+    expect(sessionService.isPaused).toBe(true);
+    expect(sessionService.activeSession?.actualFocusSec).toBe(10);
+
+    // Advance 5 seconds while in pause
+    vi.advanceTimersByTime(5000);
+    expect(sessionService.activeSession?.actualFocusSec).toBe(10); // Still 10!
+    expect(sessionService.pauseElapsedSec).toBe(5);
+
+    // Resume session
+    sessionService.resumeSession();
+    expect(sessionService.isPaused).toBe(false);
+
+    // Advance 2 seconds
+    vi.advanceTimersByTime(2000);
+    expect(sessionService.activeSession?.actualFocusSec).toBe(12);
+  });
+
+  it('should allow sealing a stamp early at any moment', async () => {
+    const session = await sessionService.startSession({
+      mission: 'Criar componente brutalist',
+      territory: 'CRIACAO_BRUTA',
+      plannedDurationSec: 2700,
+    });
+
+    // Run for 15 minutes (900 seconds)
+    vi.advanceTimersByTime(900000);
+
+    const sealed = await sessionService.sealStampEarly();
+    expect(sealed?.status).toBe('COMPLETED');
+    expect(sealed?.actualFocusSec).toBe(900);
+    expect(audioService.playTimerComplete).toHaveBeenCalledTimes(1);
+
+    const inRepo = await repository.findById(session.id);
+    expect(inRepo?.status).toBe('COMPLETED');
+    expect(inRepo?.actualFocusSec).toBe(900);
+  });
+
+  it('should interrupt session and allow resuming it if it occurred today', async () => {
+    const session = await sessionService.startSession({
+      mission: 'Escrever documentação',
+      territory: 'TRABALHO_PROFUNDO',
+      plannedDurationSec: 1000,
+    });
+
+    vi.advanceTimersByTime(300000); // 300s
+    await sessionService.interruptSession('Reunião de emergência');
+
+    expect(sessionService.activeSession).toBeNull();
+    const interrupted = await repository.findById(session.id);
+    expect(interrupted?.status).toBe('INTERRUPTED');
+    expect(interrupted?.notes).toBe('Reunião de emergência');
+    expect(interrupted?.actualFocusSec).toBe(300);
+
+    // Resume interrupted session of today
+    const resumed = await sessionService.resumeInterruptedSession(session.id);
+    expect(resumed.status).toBe('RUNNING');
+    expect(resumed.actualFocusSec).toBe(300);
+    expect(sessionService.activeSession?.id).toBe(session.id);
+  });
+
+  it('should reject resuming interrupted session from a previous day', async () => {
+    const oldSession = {
+      id: 'old-session',
+      mission: 'Tarefa antiga',
+      territory: 'TRABALHO_PROFUNDO' as const,
+      plannedDurationSec: 2700,
+      actualFocusSec: 1000,
+      pauseDurationSec: 0,
+      shieldEnabled: true,
+      status: 'INTERRUPTED' as const,
+      startedAt: '2026-10-18T10:00:00.000Z',
+      date: '2026-10-18', // 2 days ago
+    };
+    await repository.save(oldSession);
+
+    await expect(
+      sessionService.resumeInterruptedSession('old-session')
+    ).rejects.toThrow('Apenas sessões do dia atual podem ser retomadas');
+  });
+
+  it('should notify Windows and play chime when timer completes naturally', async () => {
+    await sessionService.startSession({
+      mission: 'Revisão rápida',
+      territory: 'OFFLINE_TOTAL',
+      plannedDurationSec: 5,
+    });
+
+    vi.advanceTimersByTime(5000);
+
+    expect(notificationService.notify).toHaveBeenCalledWith(
+      'Marrow - Tempo Concluído!',
+      'O seu bloco de foco em "Revisão rápida" terminou com sucesso.'
+    );
+    expect(audioService.playTimerComplete).toHaveBeenCalledTimes(1);
+    expect(sessionService.isCompleted).toBe(true);
+  });
+});
