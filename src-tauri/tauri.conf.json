@@ -1,0 +1,35 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Marrow",
+  "version": "0.1.0",
+  "identifier": "com.marrow.app",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Marrow",
+        "width": 1200,
+        "height": 800,
+        "minWidth": 480,
+        "minHeight": 240,
+        "resizable": true,
+        "decorations": true,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "plugins": {
+    "notification": null,
+    "sql": {
+      "preload": ["sqlite:marrow.db"]
+    }
+  }
+}
