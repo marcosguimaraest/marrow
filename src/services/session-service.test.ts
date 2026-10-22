@@ -161,4 +161,31 @@ describe('SessionService (TDD)', () => {
     expect(audioService.playTimerComplete).toHaveBeenCalledTimes(1);
     expect(sessionService.isCompleted).toBe(true);
   });
+
+  it('should use local date by default even when local time is past 21:00', async () => {
+    const defaultService = new SessionService({
+      repository,
+      audioService,
+      notificationService,
+    });
+
+    // Set system time to 22:30 on Oct 21
+    const lateTime = new Date(2026, 9, 21, 22, 30, 0);
+    vi.setSystemTime(lateTime);
+
+    const session = await defaultService.startSession({
+      mission: 'Trabalho Noturno',
+      territory: 'TRABALHO_PROFUNDO',
+      plannedDurationSec: 1800,
+    });
+
+    expect(session.date).toBe('2026-10-21');
+
+    await defaultService.interruptSession('Pausa para chá');
+
+    // Resuming on the same night (23:15) should succeed
+    vi.setSystemTime(new Date(2026, 9, 21, 23, 15, 0));
+    const resumed = await defaultService.resumeInterruptedSession(session.id);
+    expect(resumed.status).toBe('RUNNING');
+  });
 });
