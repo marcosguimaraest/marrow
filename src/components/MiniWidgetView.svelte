@@ -1,27 +1,28 @@
 <script lang="ts">
-  import { sessionStore, windowStore, dailyStatsStore } from '../stores';
+  import { sessionStore, windowStore, dailyStatsStore, categoryStore } from '../stores';
   import { formatDurationMinutesSeconds } from '../domain/daily-stats';
 
-  let customPauseMin: number = 15;
+  let isPillMinimized: boolean = false;
 
   $: session = $sessionStore.activeSession;
   $: focusRemaining = $sessionStore.focusRemainingSec;
   $: isPaused = $sessionStore.isPaused;
-  $: isCompleted = $sessionStore.isCompleted;
   $: pauseElapsed = $sessionStore.pauseElapsedSec;
   $: pauseRemaining = $sessionStore.pauseRemainingSec;
   $: pauseMode = $sessionStore.pauseMode;
 
   $: totalPlannedSec = session?.plannedDurationSec ?? 2700;
   $: actualFocusSec = session?.actualFocusSec ?? 0;
-  $: focusPercentage = Math.min(100, (actualFocusSec / totalPlannedSec) * 100);
-  $: pausePercentage = Math.min(
-    100 - focusPercentage,
-    ((session?.pauseDurationSec ?? 0) / totalPlannedSec) * 100
-  );
+  $: focusPercentage = Math.min(100, Math.round((actualFocusSec / totalPlannedSec) * 100));
 
-  function handleDefinedPause() {
-    sessionStore.pauseSession({ mode: 'defined', durationMin: customPauseMin });
+  // 12-segment gauge
+  $: filledBlocksCount = Math.floor((actualFocusSec / totalPlannedSec) * 12);
+
+  $: activeCategory = $categoryStore.categories.find(c => c.id === session?.categoryId);
+  $: activeSubactivity = $categoryStore.subactivities.find(s => s.id === session?.subactivityId);
+
+  function handleDefinedPause(min: number) {
+    sessionStore.pauseSession({ mode: 'defined', durationMin: min });
   }
 
   function handleArbitraryPause() {
@@ -43,214 +44,208 @@
     await dailyStatsStore.refresh();
     windowStore.toHub();
   }
-
-  function incrementPause() {
-    customPauseMin = Math.min(60, customPauseMin + 5);
-  }
-
-  function decrementPause() {
-    customPauseMin = Math.max(5, customPauseMin - 5);
-  }
 </script>
 
-<!-- The Marrow Windows Overlay Widget (Compact Always on Top) -->
-<div class="w-full h-full min-h-screen bg-grid-notebook flex items-center justify-center p-2 select-none">
-  <div class="w-full max-w-xl border-4 border-black bg-surface shadow-brutal-lg relative overflow-hidden">
-    
-    <!-- Washi tape visual accent at corner -->
-    <div class="absolute -top-2 left-8 w-20 h-5 bg-amber-200/90 border-t border-b border-amber-400/50 rotate-[-2deg] z-20 pointer-events-none shadow-sm flex items-center justify-center">
-      <span class="text-[9px] font-mono text-amber-900 font-bold tracking-widest uppercase">OVERLAY</span>
-    </div>
+<!-- Marrow Windows Overlay Widget (Analog Brutalism Always on Top) -->
+<div class="w-full h-full min-h-screen grid-paper flex items-center justify-center p-3 select-none font-sans antialiased">
+  <div class="relative w-full max-w-sm">
+    <!-- Washi tape decorative clip -->
+    <div class="absolute -top-3.5 left-8 w-28 h-5 washi-tape-amber -rotate-2 rounded-sm pointer-events-none z-20"></div>
 
-    <!-- Widget Header / Windows Drag Handle -->
-    <div
-      data-tauri-drag-region
-      class="bg-primary-container text-white px-3 py-1.5 border-b-2 border-black flex items-center justify-between cursor-move"
-    >
-      <div class="flex items-center gap-2">
-        <div class="w-5 h-5 bg-black border border-white/40 flex items-center justify-center font-mono font-black text-[10px] text-white">
-          M
-        </div>
-        <span class="font-mono font-bold text-xs tracking-wider uppercase">MARROW</span>
-        {#if session}
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-        {/if}
-      </div>
-
-      <!-- Window Actions: Expand to Full App & Minimize -->
-      <div class="flex items-center gap-1.5">
-        <button
-          type="button"
-          onclick={() => session ? windowStore.toActiveSession() : windowStore.toHub()}
-          title="Expandir para tela cheia"
-          class="flex items-center gap-1 bg-surface hover:bg-emerald-100 text-primary font-mono font-black text-[10px] px-2 py-0.5 border border-black shadow-brutal-sm hover:translate-x-[1px] hover:translate-y-[1px] transition-all"
-        >
-          <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-            <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"></path>
-          </svg>
-          <span>EXPANDIR APP</span>
-        </button>
-
-        <button
-          type="button"
-          onclick={() => windowStore.minimize()}
-          title="Minimizar janela"
-          class="w-5 h-5 flex items-center justify-center bg-black/40 hover:bg-black text-white border border-white/20 text-xs font-mono"
-        >
-          ─
-        </button>
-      </div>
-    </div>
-
-    <!-- Widget Body -->
-    <div class="p-3 bg-grid-notebook">
-
-      <!-- Active Mission Header -->
-      <div class="flex items-center justify-between gap-2 mb-2 pb-1.5 border-b border-black/15">
-        <div class="flex items-center gap-1.5 truncate">
-          <span class="bg-black text-white px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-wider shrink-0">
-            MISSÃO
-          </span>
-          <span class="font-headline font-bold text-xs text-zinc-900 truncate tracking-tight">
-            {session?.mission || 'Nenhum bloco ativo no momento'}
-          </span>
-        </div>
-
-        <div class="shrink-0 flex items-center gap-1 bg-white border border-black px-1.5 py-0.5 text-[9px] font-mono text-primary font-bold">
-          <span class="w-1.5 h-1.5 rounded-full {session?.shieldEnabled ? 'bg-primary' : 'bg-secondary'}"></span>
-          <span>{session?.shieldEnabled ? '100% BLINDADO' : 'PAUSADO'}</span>
-        </div>
-      </div>
-
-      <!-- Center Row: Monumental Counter + Action Controls -->
-      <div class="flex items-center justify-between gap-3 bg-white border-2 border-black p-2.5 shadow-brutal-sm">
-        
-        <!-- Timer Display Section -->
-        <div class="flex flex-col">
-          <div class="flex items-baseline gap-2">
-            <span class="font-mono text-3xl font-extrabold text-black tabular-nums tracking-tight">
-              {formatDurationMinutesSeconds(focusRemaining)}
-            </span>
-            <span class="font-mono text-[10px] text-zinc-500 font-bold uppercase">
-              / {formatDurationMinutesSeconds(totalPlannedSec)}
-            </span>
+    <div class="bg-surface-bright rounded-marrow border-2 border-ink-black shadow-[5px_5px_0px_#1c1c17] overflow-hidden flex flex-col relative">
+      <!-- Drag Handle & Window Header -->
+      <div
+        data-tauri-drag-region
+        class="bg-surface-container-high px-3.5 py-2.5 border-b-2 border-ink-black flex items-center justify-between cursor-move"
+      >
+        <div class="flex items-center gap-2">
+          <div class="w-6 h-6 rounded bg-forest-dark text-amber-gold flex items-center justify-center font-bold text-xs stamp-border">
+            <span class="material-symbols-outlined text-[15px]">push_pin</span>
           </div>
-          {#if isPaused}
-            <span class="font-mono text-[9px] text-amber-700 font-bold -mt-0.5">
-              [ ⏸ PAUSADO: {pauseMode === 'defined' ? formatDurationMinutesSeconds(pauseRemaining) : formatDurationMinutesSeconds(pauseElapsed)} ]
-            </span>
-          {/if}
+          <span class="font-bold text-xs tracking-tight text-forest-dark uppercase">MARROW OVERLAY</span>
         </div>
 
-        <!-- Quick Action Buttons -->
-        <div class="flex items-stretch gap-1">
-          {#if isPaused}
-            <button
-              type="button"
-              onclick={handleResume}
-              class="px-3 py-1 bg-primary text-white font-mono text-xs font-bold border-2 border-black shadow-brutal-sm hover:translate-x-[1px] hover:translate-y-[1px] transition-all"
-            >
-              ▶ DESPAUSAR
-            </button>
-          {:else if session}
-            <!-- Pausar com ajuste de minutos -->
-            <div class="flex items-stretch border-2 border-black bg-surface shadow-brutal-sm">
-              <button
-                type="button"
-                onclick={handleDefinedPause}
-                class="px-2 py-1 text-xs font-mono font-bold text-black hover:bg-amber-100 flex items-center gap-1"
-              >
-                <span>⏸</span>
-                <span class="bg-black text-white px-1 py-0.2 text-[9px]">{customPauseMin}M</span>
-              </button>
-              <div class="flex flex-col border-l border-black w-4 bg-zinc-200">
-                <button
-                  type="button"
-                  onclick={incrementPause}
-                  class="h-1/2 flex items-center justify-center hover:bg-black hover:text-white border-b border-black text-[7px] font-mono font-black"
-                >
-                  ▲
-                </button>
-                <button
-                  type="button"
-                  onclick={decrementPause}
-                  class="h-1/2 flex items-center justify-center hover:bg-black hover:text-white text-[7px] font-mono font-black"
-                >
-                  ▼
-                </button>
+        <div class="flex items-center gap-1.5">
+          <span class="text-[9px] font-bold uppercase tracking-wider bg-forest-dark text-primary-fixed px-2 py-0.5 rounded-full stamp-border flex items-center gap-1">
+            <span class="w-1.5 h-1.5 rounded-full {isPaused ? 'bg-amber-gold animate-bounce' : 'bg-primary-fixed animate-pulse'}"></span>
+            {isPaused ? 'PAUSA' : 'ONLINE'}
+          </span>
+
+          <!-- Expand to Full App -->
+          <button
+            type="button"
+            onclick={() => session ? windowStore.toActiveSession() : windowStore.toHub()}
+            class="w-6 h-6 rounded bg-surface-container hover:bg-surface-container-highest stamp-border flex items-center justify-center text-forest-dark btn-press transition-all cursor-pointer"
+            title="Expandir para Janela Cheia"
+          >
+            <span class="material-symbols-outlined text-[15px]">open_in_full</span>
+          </button>
+
+          <!-- Toggle Pill Collapse -->
+          <button
+            type="button"
+            onclick={() => isPillMinimized = !isPillMinimized}
+            class="w-6 h-6 rounded bg-surface-container hover:bg-surface-container-highest stamp-border flex items-center justify-center text-forest-dark btn-press transition-all cursor-pointer"
+            title="Recolher / Expandir Widget"
+          >
+            <span class="material-symbols-outlined text-[16px]">{isPillMinimized ? 'expand_more' : 'remove'}</span>
+          </button>
+        </div>
+      </div>
+
+      {#if !isPillMinimized}
+        <!-- Expanded Widget Body -->
+        <div class="p-4 space-y-3.5">
+          <!-- Active Mission Context -->
+          <div class="flex items-start justify-between gap-2">
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center gap-1.5 mb-1">
+                <span class="text-[9px] font-bold bg-amber-container text-amber-gold px-2 py-0.5 rounded-full uppercase tracking-wider">
+                  {activeCategory ? activeCategory.name : 'GERAL'}
+                </span>
+                {#if activeSubactivity}
+                  <span class="text-[9px] font-bold bg-surface-dim text-on-surface px-1.5 py-0.5 rounded stamp-border truncate">
+                    {activeSubactivity.name}
+                  </span>
+                {/if}
+              </div>
+              <h4 class="text-[13px] font-bold text-forest-dark tracking-tight leading-tight truncate">
+                {session?.mission || 'Nenhum bloco ativo no momento'}
+              </h4>
+            </div>
+          </div>
+
+          <!-- Counter Box -->
+          <div class="bg-surface-container-low p-3 rounded-lg stamp-border text-center relative overflow-hidden">
+            <div class="flex items-center justify-between text-[9px] font-bold uppercase text-terracotta tracking-wider mb-0.5">
+              <span>{isPaused ? 'Pausa Técnica' : 'Hiperfoco Ativo'}</span>
+              <span>{isPaused ? 'Tempo Pausado' : 'Restante'}</span>
+            </div>
+
+            <div class="text-4xl font-extrabold text-forest-dark tracking-tighter leading-none my-1 tabular-nums">
+              {#if isPaused}
+                {pauseMode === 'defined' ? formatDurationMinutesSeconds(pauseRemaining) : formatDurationMinutesSeconds(pauseElapsed)}
+              {:else}
+                {formatDurationMinutesSeconds(focusRemaining)}
+              {/if}
+            </div>
+
+            <!-- 12-block segmented gauge bar -->
+            <div class="w-full my-2">
+              <div class="grid grid-cols-12 gap-1">
+                {#each Array(12) as _, i}
+                  {@const isFilled = i < filledBlocksCount}
+                  {@const isActive = i === filledBlocksCount}
+                  <div
+                    class="h-2 rounded-xs stamp-border transition-all {isFilled ? 'bg-forest-dark' : (isActive ? 'bg-amber-gold animate-pulse' : 'bg-surface-dim border-paper-border-variant')}"
+                  ></div>
+                {/each}
               </div>
             </div>
 
-            <!-- Pausa Livre -->
+            <div class="flex items-center justify-between text-[9px] font-semibold text-paper-border uppercase">
+              <span>{session?.startedAt ? new Date(session.startedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '--:--'}</span>
+              <span class="text-forest-dark font-bold">{focusPercentage}% Concluído</span>
+              <span>{Math.round(totalPlannedSec / 60)}m Fim</span>
+            </div>
+          </div>
+
+          <!-- Quick Pause Presets -->
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[9px] font-extrabold uppercase tracking-wider text-forest-dark flex items-center gap-1">
+                <span class="material-symbols-outlined text-[13px] text-terracotta">coffee</span>
+                Modos de Pausa
+              </span>
+              {#if isPaused}
+                <button
+                  type="button"
+                  onclick={handleResume}
+                  class="text-[9px] font-bold uppercase tracking-wider text-forest-dark underline cursor-pointer"
+                >
+                  ▶ Despausar
+                </button>
+              {:else}
+                <button
+                  type="button"
+                  onclick={handleArbitraryPause}
+                  class="text-[9px] font-bold uppercase tracking-wider text-paper-border hover:text-forest-dark flex items-center gap-0.5 underline cursor-pointer"
+                >
+                  <span class="material-symbols-outlined text-[12px]">pause</span>
+                  Pausar Indefinido
+                </button>
+              {/if}
+            </div>
+
+            <div class="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onclick={() => handleDefinedPause(5)}
+                class="btn-press py-1.5 px-2 bg-surface-container hover:bg-surface-container-highest rounded-md stamp-border text-[10px] font-bold text-forest-dark text-center leading-tight transition-all cursor-pointer"
+              >
+                +5m Café
+              </button>
+              <button
+                type="button"
+                onclick={() => handleDefinedPause(10)}
+                class="btn-press py-1.5 px-2 bg-surface-container hover:bg-surface-container-highest rounded-md stamp-border text-[10px] font-bold text-forest-dark text-center leading-tight transition-all cursor-pointer"
+              >
+                +10m Respirar
+              </button>
+              <button
+                type="button"
+                onclick={() => handleDefinedPause(15)}
+                class="btn-press py-1.5 px-2 bg-surface-container hover:bg-surface-container-highest rounded-md stamp-border text-[10px] font-bold text-forest-dark text-center leading-tight transition-all cursor-pointer"
+              >
+                +15m Alongar
+              </button>
+            </div>
+          </div>
+
+          <!-- Bottom CTAs -->
+          <div class="space-y-1.5 pt-1 border-t border-ink-black/15">
             <button
               type="button"
-              onclick={handleArbitraryPause}
-              class="px-2 py-1 border-2 border-dashed border-black bg-surface-container hover:bg-amber-50 font-mono text-[10px] font-bold shadow-brutal-sm"
-              title="Pausa Livre"
+              onclick={handleSeal}
+              class="w-full py-2.5 px-3 bg-forest-dark hover:bg-forest-container text-surface-bright rounded-lg stamp-border-thick brutal-shadow-sm font-extrabold text-[11px] uppercase tracking-wider flex items-center justify-center gap-1.5 btn-press transition-all cursor-pointer"
             >
-              ∞
+              <span class="material-symbols-outlined text-[15px] text-amber-gold">check_circle</span>
+              CONCLUIR BLOCO [HONK!]
             </button>
 
-            <!-- Parar -->
             <button
               type="button"
               onclick={handleStop}
-              class="px-2 py-1 border-2 border-black bg-red-100 hover:bg-red-200 text-secondary font-mono text-[10px] font-bold shadow-brutal-sm"
-              title="Interromper bloco"
+              class="w-full py-1.5 px-2 bg-surface-container hover:bg-terracotta/10 text-terracotta-dark hover:text-terracotta rounded-md stamp-border text-[10px] font-bold uppercase tracking-wider flex items-center justify-center gap-1 btn-press transition-all cursor-pointer"
             >
-              PARAR
+              <span class="material-symbols-outlined text-[13px]">cancel</span>
+              Interromper / Abortar Bloco
             </button>
-          {:else}
-            <button
-              type="button"
-              onclick={() => windowStore.toHub()}
-              class="px-3 py-1 bg-primary text-white font-mono text-xs font-bold border-2 border-black shadow-brutal-sm"
-            >
-              INICIAR BLOCO
-            </button>
-          {/if}
+          </div>
         </div>
-      </div>
+      {:else}
+        <!-- Minimized Pill View -->
+        <div class="px-3.5 py-2 flex items-center justify-between gap-3 bg-surface-bright">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full {isPaused ? 'bg-amber-gold animate-bounce' : 'bg-forest-dark animate-pulse'}"></span>
+            <span class="text-xs font-black text-forest-dark tracking-tight tabular-nums">
+              {formatDurationMinutesSeconds(focusRemaining)}
+            </span>
+            <span class="text-[10px] font-bold text-terracotta uppercase">
+              • {activeCategory ? activeCategory.name : 'Marrow'}
+            </span>
+          </div>
 
-      <!-- Hybrid Progress Bar -->
-      <div class="mt-2.5">
-        <div class="h-3 w-full bg-zinc-200 border-2 border-black flex p-0.5 gap-0.5 overflow-hidden shadow-inner">
-          <div
-            class="h-full bg-primary-container transition-all duration-300"
-            style="width: {focusPercentage}%;"
-          ></div>
-          {#if pausePercentage > 0 || isPaused}
-            <div
-              class="h-full hatch-pattern transition-all duration-300"
-              style="width: {Math.max(5, pausePercentage)}%;"
-            ></div>
-          {/if}
-          <div class="h-full bg-transparent flex-1"></div>
-        </div>
-
-        <div class="flex items-center justify-between text-[8px] font-mono text-zinc-500 mt-1">
-          <span>Início: {session?.startedAt ? new Date(session.startedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '--:--'}</span>
-          <span class="text-zinc-800 font-bold">~{Math.round(focusPercentage)}% CONCLUÍDO</span>
-          <span>Meta: {Math.round(totalPlannedSec / 60)}m</span>
-        </div>
-      </div>
-
-      <!-- Bottom Mini Bar: Concluir e Selar CTA -->
-      {#if session}
-        <div class="mt-2.5 pt-2 border-t border-black/15 flex items-center justify-between">
-          <span class="font-mono text-[9px] text-zinc-500">Marrow Desktop</span>
           <button
             type="button"
             onclick={handleSeal}
-            class="bg-primary hover:bg-primary-container text-white font-mono font-bold text-[9px] px-2.5 py-1 border-2 border-black shadow-brutal-sm hover:translate-x-[1px] hover:translate-y-[1px] transition-all flex items-center gap-1"
+            class="btn-press py-1 px-2.5 bg-forest-dark text-surface-bright rounded stamp-border text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 cursor-pointer"
           >
-            <span class="text-amber-300">✓</span>
-            <span>CONCLUIR & SELAR</span>
+            <span class="material-symbols-outlined text-[12px] text-amber-gold">check</span>
+            HONK!
           </button>
         </div>
       {/if}
-
     </div>
-
   </div>
 </div>
