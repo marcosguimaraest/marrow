@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"/>
+  <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+  <title>Marrow — Painel de Concentração</title>
+  <!-- Clash Display & Material Symbols -->
+  <link href="https://fonts.googleapis.com" rel="preconnect"/>
+  <link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+  <link href="https://api.fontshare.com/v2/css?f[]=clash-display@300,400,500,600,700&display=swap" rel="stylesheet"/>
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script>
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "surface": "#fcf9f0",
+            "surface-dim": "#dcdad1",
+            "surface-bright": "#fcf9f0",
+            "surface-container-lowest": "#ffffff",
+            "surface-container-low": "#f6f3eb",
+            "surface-container": "#f1eee5",
+            "surface-container-high": "#ebe8df",
+            "surface-container-highest": "#e5e2da",
+            "on-surface": "#1c1c17",
+            "on-surface-variant": "#414942",
+            "forest-dark": "#0d3721",
+            "forest-container": "#264e36",
+            "forest-light": "#93bea0",
+            "primary-fixed": "#c0edcc",
+            "primary-fixed-dim": "#a5d1b1",
+            "terracotta": "#9b4511",
+            "terracotta-dark": "#712c00",
+            "terracotta-container": "#fe9258",
+            "amber-gold": "#e8a928",
+            "amber-container": "#5e4100",
+            "ink-black": "#1c1c17",
+            "paper-border": "#717972",
+            "paper-border-variant": "#c1c8c0"
+          },
+          fontFamily: {
+            sans: ["'Clash Display'", "sans-serif"],
+            display: ["'Clash Display'", "sans-serif"]
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Clash Display', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #fcf9f0;
+      color: #1c1c17;
+    }
+    .grid-paper {
+      background-size: 24px 24px;
+      background-image: 
+        linear-gradient(to right, rgba(113, 121, 114, 0.08) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(113, 121, 114, 0.08) 1px, transparent 1px);
+    }
+    .stamp-border {
+      border: 1.5px solid #1c1c17;
+    }
+    .stamp-border-thick {
+      border: 2px solid #1c1c17;
+    }
+    .brutal-shadow {
+      box-shadow: 2.5px 2.5px 0px #1c1c17;
+    }
+    .brutal-shadow-sm {
+      box-shadow: 1.5px 1.5px 0px #1c1c17;
+    }
+    .brutal-shadow-lg {
+      box-shadow: 4px 4px 0px #1c1c17;
+    }
+    .brutal-shadow-forest {
+      box-shadow: 3.5px 3.5px 0px #0d3721;
+    }
+    .washi-tape-amber {
+      background-color: rgba(232, 169, 40, 0.88);
+      box-shadow: 1px 1px 0px rgba(28,28,23,0.18);
+    }
+    .washi-tape-terracotta {
+      background-color: rgba(254, 145, 88, 0.88);
+      box-shadow: 1px 1px 0px rgba(113,44,0,0.18);
+    }
+    .rounded-marrow {
+      border-radius: 14px;
+    }
+    .btn-press:active {
+      transform: translate(2px, 2px);
+      box-shadow: 0px 0px 0px transparent;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface grid-paper min-h-screen antialiased selection:bg-amber-gold selection:text-ink-black pb-16">
+
+  <!-- TOP HEADER / ANALOG BRUTALIST NAVIGATION -->
+  <header class="sticky top-0 z-50 bg-surface/95 backdrop-blur-md border-b-2 border-ink-black shadow-[0_2px_0px_rgba(28,28,23,0.08)]">
+    <div class="h-20 max-w-[1600px] mx-auto px-4 lg:px-10 flex items-center justify-between gap-4">
+      <!-- Brand & Mascot Identity -->
+      <div class="flex items-center gap-5">
+        <div class="relative flex items-center gap-3 bg-surface-container-low px-3.5 py-1.5 rounded-lg stamp-border brutal-shadow">
+          <!-- Washi Tape decorative clip -->
+          <div class="absolute -top-2 left-4 w-11 h-3.5 washi-tape-amber pointer-events-none rounded-sm -rotate-2"></div>
+          <!-- Marrow Logo / Mascot -->
+          <div class="w-8 h-8 rounded bg-forest-dark text-amber-gold flex items-center justify-center font-bold text-lg stamp-border">
+            <span class="material-symbols-outlined text-[20px]">architecture</span>
+          </div>
+          <div class="flex flex-col">
+            <span class="font-bold text-xl tracking-tight text-forest-dark leading-none">MARROW</span>
+            <span class="text-[9px] font-bold tracking-widest uppercase text-terracotta-dark">Analog Focus</span>
+          </div>
+        </div>
+
+        <!-- Quick navigation indicators / status pill -->
+        <nav class="hidden md:flex items-center gap-2">
+          <span class="px-3 py-1 text-xs font-semibold uppercase tracking-wider bg-surface-container rounded-lg stamp-border text-forest-dark brutal-shadow-sm flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-forest-container animate-pulse"></span>
+            Modo Caderno Ativo
+          </span>
+          <span class="text-paper-border text-xs">/</span>
+          <span class="text-xs font-medium text-on-surface-variant uppercase tracking-wider">Ciclo 08 • Semana 43</span>
+        </nav>
+      </div>
+
+      <!-- Right Header Actions -->
+      <div class="flex items-center gap-3">
+        <!-- Honk Goose Badge -->
+        <button class="btn-press flex items-center gap-1.5 bg-surface-container-highest px-3.5 py-1.5 rounded-lg stamp-border brutal-shadow-sm hover:bg-surface-bright transition-all">
+          <span class="material-symbols-outlined text-[18px] text-terracotta-dark">egg</span>
+          <span class="text-xs font-bold text-ink-black tracking-tight uppercase">HONK!</span>
+        </button>
+
+        <!-- User profile stamp -->
+        <button class="btn-press w-9 h-9 rounded-lg bg-forest-dark text-surface-bright stamp-border brutal-shadow flex items-center justify-center font-bold hover:bg-forest-container transition-all">
+          <span class="material-symbols-outlined text-[20px]">person</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN WRAPPER -->
+  <main class="w-full pt-8 px-4 lg:px-10 max-w-[1600px] mx-auto">
+    
+    <!-- MANIFESTO BANNER / ANALOG CUTOUT -->
+    <section class="relative w-full mb-8">
+      <!-- Washi tape corner accent -->
+      <div class="absolute -top-3.5 right-12 w-36 h-6 washi-tape-terracotta pointer-events-none rounded-sm z-10 rotate-1"></div>
+      
+      <div class="bg-surface-container-low p-6 lg:p-7 rounded-marrow stamp-border-thick brutal-shadow-forest relative overflow-hidden">
+        <div class="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div class="space-y-2 max-w-4xl">
+            <div class="inline-flex items-center gap-2 bg-surface-bright px-3 py-1 rounded-full stamp-border brutal-shadow-sm">
+              <span class="text-[11px] font-bold uppercase tracking-widest text-forest-dark">TERÇA-FEIRA, 24 DE OUTUBRO</span>
+              <span class="text-terracotta font-bold">•</span>
+              <span class="text-[10px] font-semibold text-on-surface-variant uppercase tracking-wider">CICLO 08 / SEMANA 43</span>
+            </div>
+            <h1 class="text-2xl lg:text-4xl font-extrabold text-forest-dark tracking-tight leading-tight">
+              SUA ATENÇÃO É O OSSO.<br/>
+              <span class="text-terracotta italic">NÃO ENTREGUE AOS ALGORITMOS.</span>
+            </h1>
+          </div>
+
+          <!-- Cycle quick metric badge -->
+          <div class="flex lg:flex-col items-end justify-between lg:justify-center border-t lg:border-t-0 lg:border-l-2 border-ink-black/20 pt-3 lg:pt-0 lg:pl-8 min-w-[200px]">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">Meta Diária Cumprida</span>
+            <span class="text-3xl lg:text-4xl font-extrabold text-forest-container tracking-tight">68%</span>
+            <span class="text-[11px] font-medium text-paper-border uppercase mt-0.5">2h 35m / 3h 45m</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3-COLUMN ANALOG BRUTALIST BENTO GRID -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+      
+      <!-- ==========================================
+           PANEL 1: METAS FIXAS & DIÁRIAS (4 COLS)
+           ========================================== -->
+      <section class="lg:col-span-4 flex flex-col">
+        <div class="relative bg-surface-container p-5 rounded-marrow stamp-border-thick brutal-shadow flex flex-col">
+          <!-- Washi label badge -->
+          <div class="absolute -top-3.5 left-6 px-4 py-1 washi-tape-amber -rotate-2 pointer-events-none rounded-sm flex items-center justify-center">
+            <span class="text-[10px] text-forest-dark font-extrabold uppercase tracking-widest">SISTEMA DE METAS</span>
+          </div>
+
+          <div class="flex items-center justify-between pb-3 pt-2">
+            <div>
+              <h2 class="text-xl font-bold text-forest-dark tracking-tight leading-none">METAS DO CICLO</h2>
+              <p class="text-xs font-medium text-on-surface-variant mt-1">Fixas & Diárias do Dia</p>
+            </div>
+            <button class="btn-press flex items-center gap-1 text-[11px] bg-forest-dark hover:bg-forest-container text-surface-bright px-3 py-1.5 rounded-lg stamp-border brutal-shadow-sm font-bold uppercase tracking-wider transition-all" type="button">
+              <span class="material-symbols-outlined text-[14px]">add</span>Nova Meta
+            </button>
+          </div>
+
+          <!-- Filter tabs styled as analog physical index pills -->
+          <div class="flex items-center gap-1.5 my-3 p-1 bg-surface-dim rounded-lg stamp-border">
+            <button class="flex-1 py-1.5 text-[11px] font-bold uppercase rounded-md bg-forest-dark text-surface-bright brutal-shadow-sm transition-all text-center" type="button">Todas (4)</button>
+            <button class="flex-1 py-1.5 text-[11px] font-bold uppercase rounded-md text-on-surface hover:bg-surface-bright transition-all text-center" type="button">Fixas</button>
+            <button class="flex-1 py-1.5 text-[11px] font-bold uppercase rounded-md text-on-surface hover:bg-surface-bright transition-all text-center" type="button">Só Hoje</button>
+          </div>
+
+          <!-- Bento Modular Progress Cards -->
+          <div class="space-y-3 mt-1">
+            <!-- Goal 1: Completed / Deep Forest Green Solid Card -->
+            <div class="relative overflow-hidden rounded-marrow bg-forest-dark text-surface-bright p-3.5 stamp-border brutal-shadow transition-transform hover:-translate-y-0.5">
+              <div class="flex items-start justify-between gap-2 mb-2">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="text-[10px] bg-[#002110] text-primary-fixed-dim px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">CÓDIGO & DEV</span>
+                  <span class="text-[10px] bg-forest-container text-surface-bright px-2 py-0.5 rounded-full font-semibold">FIXA DIÁRIA</span>
+                </div>
+                <div class="w-6 h-6 rounded-full bg-surface-bright text-forest-dark flex items-center justify-center font-bold text-xs stamp-border">
+                  ✓
+                </div>
+              </div>
+              <div>
+                <h4 class="text-[15px] font-bold leading-snug tracking-tight text-white mb-0.5">Refatoração Arquitetura DataStore</h4>
+                <p class="text-[11px] text-primary-fixed-dim">Entrega: Schemas validados e testados</p>
+              </div>
+              <div class="mt-3 pt-2.5 border-t border-forest-container flex items-center justify-between">
+                <div class="flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-[15px] text-primary-fixed">check_circle</span>
+                  <span class="text-[11px] font-bold text-surface-bright uppercase">100% CONCLUÍDA</span>
+                </div>
+                <span class="text-[11px] bg-[#002110] text-primary-fixed px-2.5 py-0.5 rounded-md font-bold stamp-border">1h 30m / 1h 30m</span>
+              </div>
+            </div>
+
+            <!-- Goal 2: In Progress 70% Kraft Paper Card with Amber progress wash -->
+            <div class="relative overflow-hidden rounded-marrow bg-surface-bright p-3.5 stamp-border brutal-shadow transition-transform hover:-translate-y-0.5">
+              <div class="absolute top-0 bottom-0 left-0 bg-amber-gold/25 pointer-events-none rounded-l-[14px]" style="width: 70%;"></div>
+              <div class="relative z-10">
+                <div class="flex items-start justify-between gap-2 mb-2">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-[10px] bg-amber-container text-amber-gold px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">JOURNAL</span>
+                    <span class="text-[10px] bg-surface-container-highest text-on-surface px-2 py-0.5 rounded-full font-medium stamp-border">DIÁRIA</span>
+                  </div>
+                  <span class="text-[11px] font-bold bg-terracotta text-surface-bright px-2 py-0.5 rounded-full brutal-shadow-sm">70%</span>
+                </div>
+                <div>
+                  <h4 class="text-[15px] font-bold leading-snug tracking-tight text-forest-dark mb-0.5">Brain Dump & Caderno Analógico</h4>
+                  <p class="text-[11px] text-on-surface-variant">Rotina matinal antes das 10h</p>
+                </div>
+                <div class="mt-3 pt-2.5 border-t border-paper-border-variant flex items-center justify-between">
+                  <div class="flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-[15px] text-terracotta">hourglass_top</span>
+                    <span class="text-[11px] font-bold text-ink-black uppercase">EM ANDAMENTO</span>
+                  </div>
+                  <span class="text-[11px] bg-surface-container-high text-forest-dark px-2.5 py-0.5 rounded-md font-bold stamp-border">35m / 50m</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Goal 3: 33% Active Card -->
+            <div class="relative overflow-hidden rounded-marrow bg-surface-bright p-3.5 stamp-border brutal-shadow transition-transform hover:-translate-y-0.5">
+              <div class="absolute top-0 bottom-0 left-0 bg-primary-fixed/35 pointer-events-none rounded-l-[14px]" style="width: 33%;"></div>
+              <div class="relative z-10">
+                <div class="flex items-start justify-between gap-2 mb-2">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-[10px] bg-terracotta-container text-terracotta-dark px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">ESCRITA & ZINE</span>
+                    <span class="text-[10px] bg-surface-container-highest text-on-surface px-2 py-0.5 rounded-full font-medium stamp-border">FIXA DIÁRIA</span>
+                  </div>
+                  <span class="text-[11px] font-bold bg-surface-container text-ink-black px-2 py-0.5 rounded-full stamp-border">33%</span>
+                </div>
+                <div>
+                  <h4 class="text-[15px] font-bold leading-snug tracking-tight text-forest-dark mb-0.5">Ensaio: O Custo Oculto do Feed</h4>
+                  <p class="text-[11px] text-on-surface-variant">Draft do manifesto impresso</p>
+                </div>
+                <div class="mt-3 pt-2.5 border-t border-paper-border-variant flex items-center justify-between">
+                  <div class="flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-[15px] text-forest-dark">edit_note</span>
+                    <span class="text-[11px] font-bold text-on-surface-variant uppercase">INICIADA</span>
+                  </div>
+                  <span class="text-[11px] bg-surface-container-high text-forest-dark px-2.5 py-0.5 rounded-md font-bold stamp-border">30m / 1h 30m</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Goal 4: Not Started Dashed Ticket -->
+            <div class="relative overflow-hidden rounded-marrow bg-surface-container-low p-3.5 border-2 border-dashed border-paper-border brutal-shadow-sm transition-transform hover:-translate-y-0.5">
+              <div class="flex items-start justify-between gap-2 mb-2">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="text-[10px] bg-surface-container-highest text-on-surface px-2 py-0.5 rounded-full font-bold uppercase tracking-wider stamp-border">LEITURA & ESTUDO</span>
+                  <span class="text-[10px] bg-surface-bright text-paper-border px-2 py-0.5 rounded-full font-medium stamp-border">DIÁRIA</span>
+                </div>
+                <span class="text-[11px] font-bold bg-surface-container text-paper-border px-2 py-0.5 rounded-full">0%</span>
+              </div>
+              <div>
+                <h4 class="text-[15px] font-semibold leading-snug tracking-tight text-on-surface-variant mb-0.5">Capítulo 4: Cal Newport (Deep Work)</h4>
+                <p class="text-[11px] text-paper-border">Bloco noturno offline</p>
+              </div>
+              <div class="mt-3 pt-2.5 border-t border-paper-border-variant/60 flex items-center justify-between">
+                <div class="flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-[15px] text-paper-border">radio_button_unchecked</span>
+                  <span class="text-[11px] font-medium text-paper-border uppercase">NÃO INICIADA</span>
+                </div>
+                <span class="text-[11px] text-paper-border bg-surface px-2 py-0.5 rounded-md font-bold border border-dashed border-paper-border">0m / 45m</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Footer summary ledger -->
+          <div class="mt-4 pt-3 border-t-2 border-ink-black/20">
+            <div class="flex items-center justify-between text-xs mb-1.5">
+              <span class="font-bold text-forest-dark uppercase flex items-center gap-1">
+                <span class="material-symbols-outlined text-[15px] text-terracotta">donut_large</span>
+                Progresso Geral
+              </span>
+              <span class="font-bold text-terracotta">3 / 4 Cumpridas ou Ativas</span>
+            </div>
+            <div class="w-full bg-surface-container-high h-3 rounded-full overflow-hidden stamp-border flex">
+              <div class="bg-forest-dark h-full" style="width: 45%;"></div>
+              <div class="bg-amber-gold h-full" style="width: 25%;"></div>
+            </div>
+            <div class="flex items-center justify-between text-[11px] text-on-surface-variant mt-2 font-medium">
+              <span>68% da energia do dia investida</span>
+              <span class="font-bold text-forest-dark">Total: 2h 35m</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==========================================
+           PANEL 2: CENTRO DE DISPARO (5 COLS)
+           ========================================== -->
+      <section class="lg:col-span-5 flex flex-col">
+        <div class="relative bg-surface p-5 lg:p-6 rounded-marrow stamp-border-thick brutal-shadow-forest flex flex-col">
+          <!-- Washi tape corner clip -->
+          <div class="absolute -bottom-2 -left-2 w-28 h-5 washi-tape-amber -rotate-3 rounded-sm pointer-events-none"></div>
+
+          <div class="mb-5">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-terracotta">DISPARADOR DE HIPERFOCO</span>
+            <h2 class="text-2xl font-extrabold text-forest-dark tracking-tight mt-0.5 leading-tight">COMEÇAR OS TRABALHOS</h2>
+          </div>
+
+          <!-- 1. DURATION SELECTOR -->
+          <div class="mb-5">
+            <label class="block text-xs text-ink-black font-extrabold uppercase tracking-wider mb-2">
+              1. DURAÇÃO DO BLOCO
+            </label>
+            <div class="grid grid-cols-12 gap-2" id="duration-selector">
+              <button class="col-span-7 duration-btn btn-press flex flex-col items-center justify-center py-2.5 px-3 bg-forest-dark text-surface-bright rounded-marrow stamp-border brutal-shadow -rotate-0.5 transition-all cursor-pointer" data-duration="45" type="button">
+                <span class="text-base font-bold tracking-tight">45 MIN</span>
+                <span class="text-[10px] text-primary-fixed-dim font-bold tracking-wider uppercase">PADRÃO MARROW</span>
+              </button>
+              
+              <div class="col-span-5 flex items-center justify-between p-2 bg-surface-container-high rounded-marrow stamp-border brutal-shadow-sm">
+                <div class="flex flex-col pl-1.5">
+                  <span class="text-sm font-bold text-ink-black leading-none" id="custom-duration-val">30 MIN</span>
+                  <span class="text-[9px] text-on-surface-variant font-bold uppercase leading-tight mt-0.5">PERSONALIZADO</span>
+                </div>
+                <div class="flex flex-col gap-1 ml-1">
+                  <button class="w-6 h-5 flex items-center justify-center bg-surface-container rounded stamp-border hover:bg-surface-bright active:translate-y-0.5 transition-all cursor-pointer" onclick="const el=document.getElementById('custom-duration-val'); let v=parseInt(el.innerText); v=Math.min(180, v+5); el.innerText=v+' MIN';" type="button">
+                    <span class="material-symbols-outlined text-[14px] text-ink-black">arrow_drop_up</span>
+                  </button>
+                  <button class="w-6 h-5 flex items-center justify-center bg-surface-container rounded stamp-border hover:bg-surface-bright active:translate-y-0.5 transition-all cursor-pointer" onclick="const el=document.getElementById('custom-duration-val'); let v=parseInt(el.innerText); v=Math.max(5, v-5); el.innerText=v+' MIN';" type="button">
+                    <span class="material-symbols-outlined text-[14px] text-ink-black">arrow_drop_down</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. DOMAIN / CATEGORY CHIPS -->
+          <div class="mb-5">
+            <div class="flex items-center justify-between mb-2">
+              <label class="text-xs text-ink-black font-extrabold uppercase tracking-wider flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-[16px] text-forest-dark">folder_open</span>
+                2. CATEGORIA DE TRABALHO
+              </label>
+            </div>
+            
+            <div class="grid grid-cols-2 gap-2 mb-3" id="category-selector">
+              <button class="cat-btn btn-press flex items-center justify-between p-2.5 rounded-marrow bg-forest-dark text-surface-bright stamp-border brutal-shadow text-left transition-transform -rotate-0.5 cursor-pointer" type="button">
+                <div class="flex items-center gap-2.5">
+                  <span class="material-symbols-outlined text-[20px] text-amber-gold">auto_stories</span>
+                  <div>
+                    <span class="text-xs font-bold tracking-tight block uppercase leading-none">JOURNAL</span>
+                    <span class="text-[10px] text-primary-fixed-dim block mt-0.5 font-medium">45m hoje</span>
+                  </div>
+                </div>
+                <span class="text-[9px] bg-terracotta text-surface-bright px-2 py-0.5 rounded-full font-bold uppercase stamp-border">ATIVO</span>
+              </button>
+
+              <button class="cat-btn btn-press flex items-center justify-between p-2.5 rounded-marrow bg-surface-container text-on-surface stamp-border brutal-shadow-sm text-left hover:bg-surface-container-high transition-transform cursor-pointer" type="button">
+                <div class="flex items-center gap-2.5">
+                  <span class="material-symbols-outlined text-[20px] text-forest-dark">terminal</span>
+                  <div>
+                    <span class="text-xs font-bold tracking-tight block uppercase leading-none">CÓDIGO & DEV</span>
+                    <span class="text-[10px] text-on-surface-variant block mt-0.5 font-medium">1h30 hoje</span>
+                  </div>
+                </div>
+              </button>
+
+              <button class="cat-btn btn-press flex items-center justify-between p-2.5 rounded-marrow bg-surface-container text-on-surface stamp-border brutal-shadow-sm text-left hover:bg-surface-container-high transition-transform cursor-pointer" type="button">
+                <div class="flex items-center gap-2.5">
+                  <span class="material-symbols-outlined text-[20px] text-amber-container">history_edu</span>
+                  <div>
+                    <span class="text-xs font-bold tracking-tight block uppercase leading-none">ESCRITA & ZINE</span>
+                    <span class="text-[10px] text-on-surface-variant block mt-0.5 font-medium">0m hoje</span>
+                  </div>
+                </div>
+              </button>
+
+              <button class="cat-btn btn-press flex items-center justify-between p-2.5 rounded-marrow bg-surface-container text-on-surface stamp-border brutal-shadow-sm text-left hover:bg-surface-container-high transition-transform cursor-pointer" type="button">
+                <div class="flex items-center gap-2.5">
+                  <span class="material-symbols-outlined text-[20px] text-terracotta">menu_book</span>
+                  <div>
+                    <span class="text-xs font-bold tracking-tight block uppercase leading-none">ESTUDO & LEITURA</span>
+                    <span class="text-[10px] text-on-surface-variant block mt-0.5 font-medium">0m hoje</span>
+                  </div>
+                </div>
+              </button>
+            </div>
+
+            <!-- Nova categoria button -->
+            <button class="btn-press w-full flex items-center justify-center gap-1.5 py-2 px-3 bg-surface-container-high hover:bg-surface-container-highest border border-dashed border-ink-black text-ink-black rounded-marrow text-xs font-bold uppercase transition-all brutal-shadow-sm cursor-pointer mb-3" type="button">
+              <span class="material-symbols-outlined text-[15px]">add</span>Nova Categoria de Trabalho
+            </button>
+
+            <!-- Sub-activities compartment -->
+            <div class="p-3.5 bg-surface-container rounded-marrow stamp-border brutal-shadow-sm relative overflow-hidden">
+              <div class="flex items-center justify-between gap-1.5 mb-2.5">
+                <div class="flex items-center gap-1.5">
+                  <span class="material-symbols-outlined text-[16px] text-terracotta">bookmark</span>
+                  <span class="text-xs font-bold uppercase text-forest-dark tracking-wide">SUB-ATIVIDADES • [JOURNAL]</span>
+                </div>
+              </div>
+              <div class="flex flex-wrap gap-1.5 mb-3" id="subactivity-chips">
+                <button class="btn-press sub-chip text-[11px] bg-forest-dark text-surface-bright px-3 py-1 rounded-full font-bold stamp-border -rotate-0.5 flex items-center gap-1 transition-all" type="button">
+                  <span class="material-symbols-outlined text-[13px] text-primary-fixed">check</span>
+                  <span>Reflexão Semanal</span>
+                </button>
+                <button class="btn-press sub-chip text-[11px] bg-surface-bright text-on-surface px-3 py-1 rounded-full font-medium stamp-border hover:bg-surface-container-high transition-all" type="button">
+                  <span>Brain Dump</span>
+                </button>
+                <button class="btn-press sub-chip text-[11px] bg-surface-bright text-on-surface px-3 py-1 rounded-full font-medium stamp-border hover:bg-surface-container-high transition-all" type="button">
+                  <span>Registro de Hábitos</span>
+                </button>
+                <button class="btn-press sub-chip text-[11px] bg-surface-bright text-on-surface px-3 py-1 rounded-full font-medium stamp-border hover:bg-surface-container-high transition-all" type="button">
+                  <span>Páginas Matinais</span>
+                </button>
+              </div>
+
+              <!-- Input inline add sub-activity -->
+              <div class="flex items-center gap-2 p-1.5 bg-surface-bright rounded-xl border border-dashed border-ink-black">
+                <span class="material-symbols-outlined text-[18px] text-forest-dark ml-1">add_circle</span>
+                <input class="flex-1 bg-transparent text-xs text-on-surface placeholder:text-paper-border outline-none px-1 py-0.5 font-medium" id="new-subactivity-input" placeholder="Nova sub-atividade (ex: Revisão Mensal)..." type="text"/>
+                <button class="btn-press px-3 py-1 bg-forest-dark text-surface-bright text-[10px] font-bold rounded-lg uppercase tracking-wider stamp-border hover:bg-forest-container transition-all cursor-pointer" onclick="const inp=document.getElementById('new-subactivity-input'); if(inp && inp.value.trim()){ const container=document.getElementById('subactivity-chips'); const btn=document.createElement('button'); btn.className='btn-press sub-chip text-[11px] bg-surface-bright text-on-surface px-3 py-1 rounded-full font-medium stamp-border hover:bg-surface-container-high transition-all'; btn.type='button'; btn.innerHTML='<span>'+inp.value.trim()+'</span>'; container.appendChild(btn); inp.value=''; }" type="button">
+                  + Adicionar
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. OBJECTIVE / NOTE INPUT -->
+          <div class="mb-5">
+            <label class="block text-xs text-ink-black font-extrabold uppercase tracking-wider mb-2">
+              3. REGISTRO DE ENTREGA DO BLOCO
+            </label>
+            <div class="bg-surface-container-low p-3 rounded-marrow stamp-border brutal-shadow-sm">
+              <input class="w-full bg-transparent text-sm text-on-surface placeholder:text-paper-border outline-none font-medium" placeholder="Ex.: Redigir reflexão semanal sem interrupções e sem alternar abas..." type="text"/>
+            </div>
+          </div>
+
+          <!-- Goose Shield Interactive Switch -->
+          <div class="p-3.5 bg-surface-container-highest rounded-marrow stamp-border brutal-shadow-sm mb-6 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <div class="w-9 h-9 rounded-lg bg-terracotta text-surface-bright flex items-center justify-center font-bold stamp-border">
+                <span class="material-symbols-outlined text-[20px]">security</span>
+              </div>
+              <div>
+                <p class="text-xs font-bold text-ink-black leading-tight uppercase">ESCUDO DO GANSO (ANTI-FEED)</p>
+                <p class="text-[11px] text-on-surface-variant">Bloqueia Twitter/X, Reels, TikTok e feeds vazios</p>
+              </div>
+            </div>
+            <button class="btn-press flex-shrink-0 px-3.5 py-1.5 bg-forest-dark text-surface-bright text-xs font-bold uppercase rounded-lg stamp-border brutal-shadow-sm transition-all cursor-pointer" id="shield-toggle" type="button">
+              LIGADO
+            </button>
+          </div>
+
+          <!-- GIANT ACTION CTA BUTTON (PUNCH BRUTALIST) -->
+          <button class="btn-press group relative w-full bg-forest-dark hover:bg-forest-container text-surface-bright py-4 px-6 rounded-marrow stamp-border-thick brutal-shadow-forest transition-all flex items-center justify-center gap-3 cursor-pointer overflow-hidden" id="btn-start-focus" type="button">
+            <span class="material-symbols-outlined text-[26px] text-amber-gold group-hover:rotate-12 transition-transform">alarm_on</span>
+            <span class="text-lg font-bold uppercase tracking-tight text-surface-bright">
+              INICIAR CONCENTRAÇÃO
+            </span>
+            <span class="text-xs bg-terracotta px-2.5 py-0.5 rounded-full text-surface-bright uppercase font-extrabold tracking-widest stamp-border">
+              [HONK!]
+            </span>
+          </button>
+        </div>
+      </section>
+
+      <!-- ==========================================
+           PANEL 3: TEMPO RESTANTE & ALERTA (3 COLS)
+           ========================================== -->
+      <section class="lg:col-span-3 flex flex-col">
+        <div class="relative bg-surface-container-low p-5 rounded-marrow stamp-border-thick brutal-shadow flex flex-col">
+          <!-- Washi tape header flag -->
+          <div class="absolute -top-3.5 left-6 px-3 py-1 washi-tape-terracotta rotate-2 pointer-events-none rounded-sm flex items-center justify-center">
+            <span class="text-[9px] text-terracotta-dark font-extrabold uppercase tracking-widest">TEMPO ÚTIL</span>
+          </div>
+
+          <h3 class="text-lg font-bold text-forest-dark tracking-tight mt-1">
+            TEMPO RESTANTE
+          </h3>
+
+          <!-- Monumental Counter -->
+          <div class="bg-surface-bright p-5 rounded-marrow stamp-border brutal-shadow-sm flex flex-col items-center justify-center text-center my-3">
+            <span class="text-[10px] uppercase font-bold text-terracotta tracking-widest">ENERGIA DISPONÍVEL HOJE</span>
+            <span class="text-4xl font-extrabold text-forest-dark tracking-tighter mt-1" id="time-counter">
+              04H 15M
+            </span>
+            <span class="text-[10px] text-paper-border font-medium mt-1 uppercase">Janela até as 19:30</span>
+          </div>
+
+          <!-- Category ledger receipt -->
+          <div class="space-y-2 bg-surface p-3.5 rounded-marrow stamp-border brutal-shadow-sm">
+            <div class="flex items-center justify-between text-xs pb-1.5 border-b border-ink-black/20 font-bold">
+              <span class="text-ink-black uppercase tracking-wider flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-[15px] text-forest-dark">pie_chart</span>
+                Tempo por Categoria
+              </span>
+              <span class="text-forest-dark">3 blocos</span>
+            </div>
+            
+            <div class="space-y-2 pt-1 pb-1 text-xs">
+              <div class="flex items-center justify-between">
+                <span class="text-on-surface-variant flex items-center gap-1.5 font-medium">📖 Journal</span>
+                <span class="font-bold text-forest-dark bg-primary-fixed/40 px-2 py-0.5 rounded-full stamp-border">45m</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <span class="text-on-surface-variant flex items-center gap-1.5 font-medium">💻 Código & Dev</span>
+                <span class="font-bold text-forest-dark bg-primary-fixed/40 px-2 py-0.5 rounded-full stamp-border">1h 30m</span>
+              </div>
+              <div class="flex items-center justify-between text-paper-border">
+                <span class="flex items-center gap-1.5 font-medium">📚 Outras Atividades</span>
+                <span class="font-semibold">0m</span>
+              </div>
+            </div>
+
+            <div class="pt-2 border-t border-ink-black/20 flex items-center justify-between text-xs">
+              <span class="text-terracotta font-bold uppercase tracking-wider">Livre Restante</span>
+              <span class="font-extrabold text-terracotta bg-terracotta-container/30 px-2.5 py-0.5 rounded-full stamp-border">04h 15m</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- Interactive Client Script -->
+  <script>
+    // Duration buttons toggle
+    const durationBtns = document.querySelectorAll('.duration-btn');
+    durationBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        durationBtns.forEach(b => {
+          b.classList.remove('bg-forest-dark', 'text-surface-bright', 'brutal-shadow', '-rotate-0.5');
+          b.classList.add('bg-surface-container-high', 'text-on-surface');
+        });
+        btn.classList.remove('bg-surface-container-high', 'text-on-surface');
+        btn.classList.add('bg-forest-dark', 'text-surface-bright', 'brutal-shadow', '-rotate-0.5');
+      });
+    });
+
+    // Category Selector
+    const catBtns = document.querySelectorAll('.cat-btn');
+    catBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        catBtns.forEach(b => {
+          b.classList.remove('bg-forest-dark', 'text-surface-bright', 'brutal-shadow', '-rotate-0.5');
+          b.classList.add('bg-surface-container', 'text-on-surface');
+          const badge = b.querySelector('.stamp-border');
+          if (badge && badge.innerText === 'ATIVO') badge.remove();
+        });
+        btn.classList.remove('bg-surface-container', 'text-on-surface');
+        btn.classList.add('bg-forest-dark', 'text-surface-bright', 'brutal-shadow', '-rotate-0.5');
+      });
+    });
+
+    // Shield Toggle
+    const shieldBtn = document.getElementById('shield-toggle');
+    if (shieldBtn) {
+      shieldBtn.addEventListener('click', () => {
+        const isEnabled = shieldBtn.textContent.trim() === 'LIGADO';
+        if (isEnabled) {
+          shieldBtn.textContent = 'PAUSADO';
+          shieldBtn.classList.remove('bg-forest-dark', 'text-surface-bright');
+          shieldBtn.classList.add('bg-terracotta', 'text-surface-bright');
+        } else {
+          shieldBtn.textContent = 'LIGADO';
+          shieldBtn.classList.remove('bg-terracotta', 'text-surface-bright');
+          shieldBtn.classList.add('bg-forest-dark', 'text-surface-bright');
+        }
+      });
+    }
+
+    // Start Focus Session CTA Action
+    const startBtn = document.getElementById('btn-start-focus');
+    if (startBtn) {
+      startBtn.addEventListener('click', () => {
+        startBtn.classList.add('translate-x-1', 'translate-y-1');
+        setTimeout(() => {
+          startBtn.classList.remove('translate-x-1', 'translate-y-1');
+          alert('🛡️ HONK! Escudo do Ganso armado. Concentração iniciada no Marrow.');
+        }, 150);
+      });
+    }
+  </script>
+</body>
+</html>

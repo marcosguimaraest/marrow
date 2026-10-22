@@ -1,4 +1,5 @@
-@import url('https://fonts.googleapis.com/css2?family=Epilogue:ital,wght@0,400;0,600;0,700;0,800;0,900;1,400;1,700&family=JetBrains+Mono:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+@import url('https://api.fontshare.com/v2/css?f[]=clash-display@300,400,500,600,700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -6,23 +7,78 @@
 
 @layer base {
   body {
-    @apply bg-surface text-on-surface font-body antialiased selection:bg-tertiary-fixed selection:text-tertiary;
+    @apply bg-surface text-on-surface antialiased selection:bg-amber-gold selection:text-ink-black;
     margin: 0;
     padding: 0;
     user-select: none;
+    font-family: 'Clash Display', -apple-system, BlinkMacSystemFont, sans-serif;
   }
 }
 
-/* Grid Notebook Background Texture */
-.bg-grid-notebook {
-  background-color: #fcf9f0;
+/* Analog Brutalist Millimeter Grid Paper Texture */
+.grid-paper {
+  background-size: 24px 24px;
   background-image: 
-    linear-gradient(to right, rgba(38, 78, 54, 0.06) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(38, 78, 54, 0.06) 1px, transparent 1px);
-  background-size: 20px 20px;
+    linear-gradient(to right, rgba(113, 121, 114, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(113, 121, 114, 0.08) 1px, transparent 1px);
 }
 
-/* Diagonal Hatching Pattern for Technical Pause */
+/* Stamp Borders */
+.stamp-border {
+  border: 1.5px solid #1c1c17;
+}
+
+.stamp-border-thick {
+  border: 2px solid #1c1c17;
+}
+
+/* Brutalist Hard Drop Shadows */
+.brutal-shadow {
+  box-shadow: 2.5px 2.5px 0px #1c1c17;
+}
+
+.brutal-shadow-sm {
+  box-shadow: 1.5px 1.5px 0px #1c1c17;
+}
+
+.brutal-shadow-lg {
+  box-shadow: 4px 4px 0px #1c1c17;
+}
+
+.brutal-shadow-forest {
+  box-shadow: 3.5px 3.5px 0px #0d3721;
+}
+
+.brutal-shadow-terracotta {
+  box-shadow: 3px 3px 0px #9b4511;
+}
+
+/* Tactile Washi Tapes */
+.washi-tape-amber {
+  background-color: rgba(232, 169, 40, 0.88);
+  box-shadow: 1px 1px 0px rgba(28, 28, 23, 0.18);
+}
+
+.washi-tape-terracotta {
+  background-color: rgba(254, 145, 88, 0.88);
+  box-shadow: 1px 1px 0px rgba(113, 44, 0, 0.18);
+}
+
+.rounded-marrow {
+  border-radius: 14px;
+}
+
+/* Physical Mechanical Press Action */
+.btn-press {
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+
+.btn-press:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0px 0px 0px transparent !important;
+}
+
+/* Legacy Hatch Pattern for Technical Pause */
 .hatch-pattern {
   background-image: repeating-linear-gradient(
     45deg,
@@ -31,9 +87,4 @@
     rgba(254, 243, 199, 0.8) 6px,
     rgba(254, 243, 199, 0.8) 12px
   );
-}
-
-/* Brutalist Button Active Press Behavior */
-.btn-brutal {
-  @apply transition-all active:translate-x-[2px] active:translate-y-[2px] active:shadow-none;
 }

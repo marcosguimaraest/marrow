@@ -15,7 +15,7 @@
   });
 </script>
 
-<main class="min-h-screen bg-grid-notebook text-on-surface">
+<main class="min-h-screen bg-surface grid-paper text-on-surface">
   {#if $windowStore === 'HUB'}
     <ExpandedHubView />
   {:else if $windowStore === 'ACTIVE_SESSION'}
