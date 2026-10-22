@@ -1,0 +1,70 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { InMemoryGoalRepository } from './in-memory-goal-repository';
+import { InMemorySessionRepository } from './in-memory-session-repository';
+import type { Session } from '../domain/session';
+
+describe('InMemoryGoalRepository', () => {
+  let sessionRepo: InMemorySessionRepository;
+  let goalRepo: InMemoryGoalRepository;
+
+  beforeEach(async () => {
+    sessionRepo = new InMemorySessionRepository();
+    goalRepo = new InMemoryGoalRepository(sessionRepo);
+    await goalRepo.init();
+  });
+
+  it('should seed default goals on init', async () => {
+    const goals = await goalRepo.findAll();
+    expect(goals.length).toBeGreaterThan(0);
+  });
+
+  it('should calculate progress for goals on a specific date', async () => {
+    const today = '2026-10-21';
+    const goal = await goalRepo.createGoal({
+      title: 'Ensaio Zine',
+      categoryId: 'cat_writing',
+      type: 'DAILY',
+      targetDurationSec: 3600, // 1h
+      date: today,
+    });
+
+    const session: Session = {
+      id: 'sess_zine_1',
+      mission: 'Draft manifesto',
+      territory: 'CRIACAO_BRUTA',
+      plannedDurationSec: 1800,
+      actualFocusSec: 1800,
+      pauseDurationSec: 0,
+      shieldEnabled: true,
+      status: 'COMPLETED',
+      startedAt: `${today}T14:00:00Z`,
+      completedAt: `${today}T14:30:00Z`,
+      date: today,
+      goalId: goal.id,
+      categoryId: 'cat_writing',
+    };
+    await sessionRepo.save(session);
+
+    const goalsWithProgress = await goalRepo.findGoalsWithProgressForDate(today);
+    const zineGoalProgress = goalsWithProgress.find(g => g.goal.id === goal.id);
+
+    expect(zineGoalProgress).toBeDefined();
+    expect(zineGoalProgress?.progress.accumulatedSec).toBe(1800);
+    expect(zineGoalProgress?.progress.percentage).toBe(50);
+    expect(zineGoalProgress?.progress.statusText).toBe('EM ANDAMENTO');
+  });
+
+  it('should delete a goal', async () => {
+    const goal = await goalRepo.createGoal({
+      title: 'Temp Goal',
+      categoryId: 'cat_dev',
+      type: 'DAILY',
+      targetDurationSec: 1800,
+      date: '2026-10-21',
+    });
+
+    await goalRepo.deleteGoal(goal.id);
+    const found = await goalRepo.findById(goal.id);
+    expect(found).toBeNull();
+  });
+});

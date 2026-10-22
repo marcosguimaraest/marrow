@@ -1,0 +1,206 @@
+<script lang="ts">
+  import { categoryStore, goalStore } from '../../stores';
+  import type { GoalType } from '../../domain/goal';
+  import { getLocalDateString } from '../../domain/date-utils';
+
+  export let isOpen: boolean = false;
+  export let onClose: () => void;
+
+  let title: string = '';
+  let description: string = '';
+  let selectedCategoryId: string = '';
+  let selectedType: GoalType = 'FIXED_DAILY';
+  let targetMinutes: number = 45;
+
+  $: if (isOpen && !selectedCategoryId && $categoryStore.categories.length > 0) {
+    selectedCategoryId = $categoryStore.selectedCategoryId || $categoryStore.categories[0].id;
+  }
+
+  const durationPresets = [30, 45, 60, 90, 120];
+
+  async function handleSave() {
+    if (!title.trim()) return;
+
+    await goalStore.createGoal({
+      title: title.trim(),
+      description: description.trim() || undefined,
+      categoryId: selectedCategoryId,
+      type: selectedType,
+      targetDurationSec: targetMinutes * 60,
+      date: selectedType === 'DAILY' ? getLocalDateString() : undefined,
+      cycleId: selectedType === 'CYCLE' ? 'cycle_08' : undefined,
+    });
+
+    title = '';
+    description = '';
+    onClose();
+  }
+</script>
+
+{#if isOpen}
+  <!-- Backdrop -->
+  <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink-black/60 backdrop-blur-xs select-none">
+    <!-- Modal Card (Analog Kraft Paper Index Card) -->
+    <div class="relative w-full max-w-lg bg-surface-bright rounded-marrow stamp-border-thick brutal-shadow-lg p-6 flex flex-col gap-4 text-on-surface">
+      <!-- Washi tape clip -->
+      <div class="absolute -top-3.5 left-8 px-4 py-1 washi-tape-amber -rotate-2 rounded-sm pointer-events-none flex items-center justify-center">
+        <span class="text-[10px] text-forest-dark font-extrabold uppercase tracking-widest">FICHA DE META</span>
+      </div>
+
+      <!-- Header -->
+      <div class="flex items-center justify-between pt-1 border-b-2 border-ink-black/15 pb-3">
+        <div>
+          <h2 class="text-xl font-bold text-forest-dark tracking-tight leading-tight">CRIAR NOVA META</h2>
+          <p class="text-xs text-on-surface-variant font-medium mt-0.5">Caderno de Compromissos Analógicos</p>
+        </div>
+        <button
+          type="button"
+          onclick={onClose}
+          class="w-8 h-8 rounded-lg bg-surface-container hover:bg-surface-container-high stamp-border flex items-center justify-center text-forest-dark btn-press"
+          title="Fechar"
+        >
+          <span class="material-symbols-outlined text-[18px]">close</span>
+        </button>
+      </div>
+
+      <!-- Form Content -->
+      <div class="space-y-4">
+        <!-- 1. Título -->
+        <div>
+          <label for="goal-title-input" class="block text-xs font-bold uppercase tracking-wider text-forest-dark mb-1">
+            1. Título da Meta *
+          </label>
+          <input
+            id="goal-title-input"
+            type="text"
+            bind:value={title}
+            placeholder="Ex.: Refatorar Arquitetura DataStore..."
+            class="w-full bg-surface-container-low p-2.5 rounded-lg stamp-border text-sm text-ink-black placeholder:text-paper-border outline-none font-medium focus:bg-surface-bright transition-all"
+          />
+        </div>
+
+        <!-- 2. Descrição / Entrega -->
+        <div>
+          <label for="goal-desc-input" class="block text-xs font-bold uppercase tracking-wider text-forest-dark mb-1">
+            2. Descrição / Critério de Entrega
+          </label>
+          <input
+            id="goal-desc-input"
+            type="text"
+            bind:value={description}
+            placeholder="Ex.: Schemas validados e 100% dos testes passando..."
+            class="w-full bg-surface-container-low p-2.5 rounded-lg stamp-border text-sm text-ink-black placeholder:text-paper-border outline-none font-medium focus:bg-surface-bright transition-all"
+          />
+        </div>
+
+        <!-- 3. Categoria de Trabalho -->
+        <div>
+          <span class="block text-xs font-bold uppercase tracking-wider text-forest-dark mb-1">
+            3. Categoria de Trabalho
+          </span>
+          <div class="grid grid-cols-2 gap-2">
+            {#each $categoryStore.categories as cat (cat.id)}
+              <button
+                type="button"
+                onclick={() => selectedCategoryId = cat.id}
+                class="btn-press flex items-center gap-2 p-2 rounded-lg text-left stamp-border transition-all {selectedCategoryId === cat.id ? 'bg-forest-dark text-surface-bright brutal-shadow-sm font-bold' : 'bg-surface-container text-on-surface hover:bg-surface-container-high'}"
+              >
+                <span class="material-symbols-outlined text-[18px] {selectedCategoryId === cat.id ? 'text-amber-gold' : 'text-forest-dark'}">{cat.icon}</span>
+                <span class="text-xs truncate">{cat.name}</span>
+              </button>
+            {/each}
+          </div>
+        </div>
+
+        <!-- 4. Tipo de Meta -->
+        <div>
+          <span class="block text-xs font-bold uppercase tracking-wider text-forest-dark mb-1">
+            4. Ciclo & Escopo
+          </span>
+          <div class="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              onclick={() => selectedType = 'FIXED_DAILY'}
+              class="btn-press py-2 px-1 text-center rounded-lg stamp-border transition-all {selectedType === 'FIXED_DAILY' ? 'bg-forest-dark text-surface-bright brutal-shadow-sm font-bold' : 'bg-surface-container text-on-surface hover:bg-surface-container-high'}"
+            >
+              <span class="block text-[11px] leading-tight">FIXA DIÁRIA</span>
+              <span class="block text-[9px] opacity-75 mt-0.5">Renova todo dia</span>
+            </button>
+
+            <button
+              type="button"
+              onclick={() => selectedType = 'DAILY'}
+              class="btn-press py-2 px-1 text-center rounded-lg stamp-border transition-all {selectedType === 'DAILY' ? 'bg-forest-dark text-surface-bright brutal-shadow-sm font-bold' : 'bg-surface-container text-on-surface hover:bg-surface-container-high'}"
+            >
+              <span class="block text-[11px] leading-tight">SÓ HOJE</span>
+              <span class="block text-[9px] opacity-75 mt-0.5">Meta pontual</span>
+            </button>
+
+            <button
+              type="button"
+              onclick={() => selectedType = 'CYCLE'}
+              class="btn-press py-2 px-1 text-center rounded-lg stamp-border transition-all {selectedType === 'CYCLE' ? 'bg-forest-dark text-surface-bright brutal-shadow-sm font-bold' : 'bg-surface-container text-on-surface hover:bg-surface-container-high'}"
+            >
+              <span class="block text-[11px] leading-tight">CICLO</span>
+              <span class="block text-[9px] opacity-75 mt-0.5">Semanal / Longo</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 5. Duração Alvo -->
+        <div>
+          <span class="block text-xs font-bold uppercase tracking-wider text-forest-dark mb-1">
+            5. Duração Alvo: <span class="text-terracotta font-extrabold">{targetMinutes >= 60 ? `${Math.floor(targetMinutes / 60)}h ${targetMinutes % 60 ? (targetMinutes % 60) + 'm' : ''}` : `${targetMinutes}m`}</span>
+          </span>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            {#each durationPresets as preset}
+              <button
+                type="button"
+                onclick={() => targetMinutes = preset}
+                class="btn-press px-3 py-1 rounded-md text-xs stamp-border transition-all {targetMinutes === preset ? 'bg-terracotta text-surface-bright font-bold brutal-shadow-sm' : 'bg-surface-container text-ink-black hover:bg-surface-container-high'}"
+              >
+                {preset >= 60 ? `${preset / 60}h` : `${preset}m`}
+              </button>
+            {/each}
+            <div class="flex items-center gap-1 ml-auto">
+              <button
+                type="button"
+                onclick={() => targetMinutes = Math.max(10, targetMinutes - 5)}
+                class="w-7 h-7 bg-surface-container hover:bg-surface-container-high rounded stamp-border flex items-center justify-center font-bold text-xs"
+              >
+                -
+              </button>
+              <button
+                type="button"
+                onclick={() => targetMinutes = Math.min(480, targetMinutes + 5)}
+                class="w-7 h-7 bg-surface-container hover:bg-surface-container-high rounded stamp-border flex items-center justify-center font-bold text-xs"
+              >
+                +
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Actions -->
+      <div class="pt-3 border-t-2 border-ink-black/15 flex items-center justify-end gap-2.5">
+        <button
+          type="button"
+          onclick={onClose}
+          class="btn-press px-4 py-2 rounded-lg stamp-border text-xs font-bold uppercase text-on-surface-variant hover:bg-surface-container"
+        >
+          Cancelar
+        </button>
+        <button
+          type="button"
+          onclick={handleSave}
+          disabled={!title.trim()}
+          class="btn-press px-5 py-2 rounded-lg bg-forest-dark hover:bg-forest-container disabled:opacity-50 text-surface-bright stamp-border brutal-shadow text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+        >
+          <span class="material-symbols-outlined text-[16px] text-amber-gold">check_circle</span>
+          Salvar Meta
+        </button>
+      </div>
+    </div>
+  </div>
+{/if}
