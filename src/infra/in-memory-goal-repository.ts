@@ -2,8 +2,10 @@ import type { IGoalRepository } from '../domain/goal-repository';
 import type { ISessionRepository } from '../domain/session-repository';
 import {
   type Goal,
+  type GoalStatus,
   type GoalWithProgress,
   type CreateGoalParams,
+  type UpdateGoalParams,
   createGoalEntity,
   calculateGoalProgress,
 } from '../domain/goal';
@@ -63,12 +65,31 @@ export class InMemoryGoalRepository implements IGoalRepository {
 
   async findAll(): Promise<Goal[]> {
     await this.init();
-    return Array.from(this.goals.values());
+    return Array.from(this.goals.values()).filter(g => g.isActive !== false);
   }
 
   async findById(id: string): Promise<Goal | null> {
     await this.init();
     return this.goals.get(id) || null;
+  }
+
+  async findByMilestoneId(milestoneId: string): Promise<Goal[]> {
+    await this.init();
+    return Array.from(this.goals.values()).filter(
+      g => g.isActive !== false && g.milestoneId === milestoneId
+    );
+  }
+
+  async updateStatusByMilestoneId(milestoneId: string, status: GoalStatus): Promise<void> {
+    await this.init();
+    for (const goal of this.goals.values()) {
+      if (goal.milestoneId === milestoneId && goal.isActive !== false) {
+        goal.status = status;
+        if (status === 'COMPLETED') {
+          goal.completedAt = new Date().toISOString();
+        }
+      }
+    }
   }
 
   async findGoalsWithProgressForDate(date: string): Promise<GoalWithProgress[]> {
@@ -77,6 +98,10 @@ export class InMemoryGoalRepository implements IGoalRepository {
     const result: GoalWithProgress[] = [];
 
     for (const goal of this.goals.values()) {
+      if (goal.isActive === false) continue;
+      // Metas arquivadas ou abandonadas não aparecem nas metas ativas do dia
+      if (goal.status === 'ARCHIVED' || goal.status === 'ABANDONED') continue;
+
       // Include if:
       // 1. Goal is FIXED_DAILY (always active every day)
       // 2. Goal is DAILY and matching date (or created for today)
@@ -101,8 +126,39 @@ export class InMemoryGoalRepository implements IGoalRepository {
     return entity;
   }
 
-  async deleteGoal(id: string): Promise<void> {
+  async updateGoal(id: string, params: UpdateGoalParams): Promise<Goal> {
     await this.init();
-    this.goals.delete(id);
+    const existing = this.goals.get(id);
+    if (!existing) {
+      throw new Error(`Goal not found: ${id}`);
+    }
+
+    const updated: Goal = {
+      ...existing,
+      title: params.title !== undefined ? params.title.trim() : existing.title,
+      description: params.description !== undefined ? params.description?.trim() : existing.description,
+      categoryId: params.categoryId !== undefined ? params.categoryId : existing.categoryId,
+      type: params.type !== undefined ? params.type : existing.type,
+      targetDurationSec: params.targetDurationSec !== undefined ? params.targetDurationSec : existing.targetDurationSec,
+      date: params.date !== undefined ? params.date : existing.date,
+      cycleId: params.cycleId !== undefined ? params.cycleId : existing.cycleId,
+      milestoneId: params.milestoneId !== undefined ? params.milestoneId : existing.milestoneId,
+      status: params.status !== undefined ? params.status : existing.status,
+    };
+    this.goals.set(id, updated);
+    return updated;
+  }
+
+  async deactivateGoal(id: string): Promise<void> {
+    await this.init();
+    const existing = this.goals.get(id);
+    if (existing) {
+      existing.isActive = false;
+      this.goals.set(id, existing);
+    }
+  }
+
+  async deleteGoal(id: string): Promise<void> {
+    await this.deactivateGoal(id);
   }
 }

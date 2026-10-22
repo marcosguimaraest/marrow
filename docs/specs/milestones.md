@@ -1,0 +1,66 @@
+# Especificação: Domínio de Milestones (Marcos & Projetos)
+
+## 1. Conceito do Domínio
+O **Sistema de Milestones** permite organizar grandes compromissos e projetos deliberados de longo prazo (ex.: "Ler Livro Deep Work", "Lançar Marrow v2"), aos quais metas diárias, fixas ou de ciclo podem ser vinculadas de forma flexível ou desvinculada (metas avulsas).
+
+O progresso de um Milestone agrega automaticamente o tempo de foco e a contagem de metas cumpridas, possuindo um ciclo de vida estruturado com sincronização em cascata para suas metas vinculadas.
+
+## 2. Entidades de Domínio
+
+```typescript
+export type MilestoneStatus = 'ACTIVE' | 'COMPLETED' | 'ARCHIVED' | 'ABANDONED';
+
+export interface Milestone {
+  id: string;
+  title: string;
+  description?: string;
+  categoryId?: string; // Território associado (opcional)
+  targetDate?: string; // YYYY-MM-DD (prazo alvo opcional)
+  status: MilestoneStatus;
+  isActive: boolean; // Flag de soft delete (padrão true)
+  createdAt: string;
+  completedAt?: string;
+}
+
+export interface MilestoneProgress {
+  milestoneId: string;
+  accumulatedSec: number;
+  formattedAccumulated: string;
+  totalGoalsCount: number;
+  completedGoalsCount: number;
+  percentage: number;
+  status: MilestoneStatus;
+}
+
+export interface MilestoneWithProgress {
+  milestone: Milestone;
+  progress: MilestoneProgress;
+  linkedGoals: GoalWithProgress[];
+}
+```
+
+## 3. Schema SQLite
+
+```sql
+CREATE TABLE IF NOT EXISTS milestones (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  description TEXT,
+  category_id TEXT,
+  target_date TEXT, -- YYYY-MM-DD
+  status TEXT NOT NULL DEFAULT 'ACTIVE', -- 'ACTIVE', 'COMPLETED', 'ARCHIVED', 'ABANDONED'
+  is_active INTEGER DEFAULT 1,
+  created_at TEXT NOT NULL,
+  completed_at TEXT,
+  FOREIGN KEY (category_id) REFERENCES categories(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_milestones_status ON milestones (status);
+CREATE INDEX IF NOT EXISTS idx_milestones_category_id ON milestones (category_id);
+```
+
+## 4. Regras de Negócio e Ciclo de Vida em Cascata
+1. **Atribuição Indireta por Sessão:** Sessões de foco continuam associadas a metas (`goal_id`). O tempo de foco acumulado nas metas vinculadas flui automaticamente para o progresso do Milestone correspondente (`Sessão -> Meta -> Milestone`).
+2. **Independência de Metas:** Dentro de um Milestone `ACTIVE`, metas individuais podem ser cumpridas de forma autônoma sem finalizar o Milestone pai.
+3. **Cascata de Estado:** Ao alterar o status do Milestone (`COMPLETED`, `ARCHIVED`, `ABANDONED` ou `ACTIVE`), todas as metas associadas a ele herdam e atualizam automaticamente o seu campo `status`.
+4. **Ocultação de Metas Desativadas:** Metas vinculadas a marcos arquivados ou abandonados são automaticamente omitidas da listagem ativa do dia.

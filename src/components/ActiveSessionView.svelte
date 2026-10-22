@@ -21,7 +21,6 @@
   $: filledBlocksCount = Math.floor((actualFocusSec / totalPlannedSec) * 12);
 
   $: activeCategory = $categoryStore.categories.find(c => c.id === session?.categoryId);
-  $: activeSubactivity = $categoryStore.subactivities.find(s => s.id === session?.subactivityId);
   $: activeGoal = $goalStore.goalsWithProgress.find(g => g.goal.id === session?.goalId);
 
   function handleDefinedPause(min: number = customPauseMin) {
@@ -107,12 +106,6 @@
                 {activeCategory.name}
               </span>
             </div>
-          {/if}
-
-          {#if activeSubactivity}
-            <span class="text-xs font-bold text-forest-dark uppercase tracking-wider bg-surface-container px-2 py-0.5 rounded stamp-border">
-              • {activeSubactivity.name}
-            </span>
           {/if}
         </div>
 

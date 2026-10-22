@@ -1,8 +1,7 @@
 import type {
   Category,
-  Subactivity,
   CreateCategoryParams,
-  CreateSubactivityParams,
+  UpdateCategoryParams,
 } from './category';
 
 export interface ICategoryRepository {
@@ -10,6 +9,6 @@ export interface ICategoryRepository {
   findAll(): Promise<Category[]>;
   findById(id: string): Promise<Category | null>;
   createCategory(params: CreateCategoryParams): Promise<Category>;
-  findSubactivities(categoryId: string): Promise<Subactivity[]>;
-  createSubactivity(params: CreateSubactivityParams): Promise<Subactivity>;
+  updateCategory(id: string, params: UpdateCategoryParams): Promise<Category>;
+  deactivateCategory(id: string): Promise<void>;
 }

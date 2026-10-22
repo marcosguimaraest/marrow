@@ -90,18 +90,34 @@ describe('Goal Domain Logic & Progress Calculation', () => {
     expect(progress.statusText).toBe('100% CONCLUÍDA');
   });
 
-  it('should create goal entity with proper defaults', () => {
+  it('should create goal entity with proper defaults and milestoneId', () => {
     const entity = createGoalEntity({
       title: 'Brain Dump & Caderno Analógico',
       categoryId: 'cat_journal',
       type: 'DAILY',
       targetDurationSec: 3000, // 50m
       date: '2026-10-21',
+      milestoneId: 'ms_book',
     });
 
     expect(entity.id).toBeDefined();
     expect(entity.title).toBe('Brain Dump & Caderno Analógico');
     expect(entity.type).toBe('DAILY');
     expect(entity.date).toBe('2026-10-21');
+    expect(entity.milestoneId).toBe('ms_book');
+    expect(entity.status).toBe('ACTIVE');
+    expect(entity.isActive).toBe(true);
+  });
+
+  it('should mark goal as 100% completed if status is explicitly COMPLETED', () => {
+    const completedGoal: Goal = {
+      ...dummyGoal,
+      status: 'COMPLETED',
+    };
+
+    const progress = calculateGoalProgress(completedGoal, []);
+    expect(progress.isCompleted).toBe(true);
+    expect(progress.percentage).toBe(100);
+    expect(progress.statusText).toBe('100% CONCLUÍDA');
   });
 });

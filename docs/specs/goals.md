@@ -10,6 +10,7 @@ O **Sistema de Metas** permite que o usuário firme compromissos deliberados de 
 
 ```typescript
 export type GoalType = 'FIXED_DAILY' | 'DAILY' | 'CYCLE';
+export type GoalStatus = 'ACTIVE' | 'COMPLETED' | 'ARCHIVED' | 'ABANDONED';
 
 export interface Goal {
   id: string;
@@ -20,8 +21,23 @@ export interface Goal {
   targetDurationSec: number;
   date?: string; // YYYY-MM-DD para DAILY
   cycleId?: string; // para CYCLE
+  milestoneId?: string; // Vínculo com Milestone pai (opcional)
+  status?: GoalStatus; // Ciclo de vida (ACTIVE, COMPLETED, ARCHIVED, ABANDONED)
+  isActive?: boolean; // Flag de soft delete (padrão true)
   createdAt: string;
   completedAt?: string;
+}
+
+export interface UpdateGoalParams {
+  title?: string;
+  description?: string;
+  categoryId?: string;
+  type?: GoalType;
+  targetDurationSec?: number;
+  date?: string;
+  cycleId?: string;
+  milestoneId?: string;
+  status?: GoalStatus;
 }
 
 export interface GoalProgress {
@@ -49,6 +65,9 @@ CREATE TABLE IF NOT EXISTS goals (
   target_duration_sec INTEGER NOT NULL,
   date TEXT, -- YYYY-MM-DD
   cycle_id TEXT,
+  milestone_id TEXT,
+  status TEXT DEFAULT 'ACTIVE', -- 'ACTIVE', 'COMPLETED', 'ARCHIVED', 'ABANDONED'
+  is_active INTEGER DEFAULT 1,
   created_at TEXT NOT NULL,
   completed_at TEXT,
   FOREIGN KEY (category_id) REFERENCES categories(id)
@@ -57,6 +76,8 @@ CREATE TABLE IF NOT EXISTS goals (
 CREATE INDEX IF NOT EXISTS idx_goals_date ON goals (date);
 CREATE INDEX IF NOT EXISTS idx_goals_type ON goals (type);
 CREATE INDEX IF NOT EXISTS idx_goals_category_id ON goals (category_id);
+CREATE INDEX IF NOT EXISTS idx_goals_milestone_id ON goals (milestone_id);
+CREATE INDEX IF NOT EXISTS idx_goals_status ON goals (status);
 ```
 
 ## 4. Regras de Negócio e Cálculo de Progresso
@@ -70,3 +91,7 @@ CREATE INDEX IF NOT EXISTS idx_goals_category_id ON goals (category_id);
   - Se `accumulatedSec == 0`: `NÃO INICIADA`
   - Se `0 < accumulatedSec < targetDurationSec`: `EM ANDAMENTO`
   - Se `accumulatedSec >= targetDurationSec`: `100% CONCLUÍDA`
+
+## 5. Edição e Desativação (Soft Delete)
+- **Edição:** Título, descrição, categoria vinculada, tipo e duração alvo podem ser editados a qualquer momento pelo modal preenchido com dados existentes.
+- **Desativação:** A remoção é realizada marcando `is_active = 0`, ocultando a meta das listagens ativas e desmarcando-a como alvo ativo caso esteja selecionada, enquanto todo o histórico de sessões anteriores permanece intacto.

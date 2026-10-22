@@ -1,9 +1,11 @@
 <script lang="ts">
-  import { categoryStore, goalStore } from '../../stores';
-  import type { GoalType } from '../../domain/goal';
+  import { categoryStore, goalStore, milestoneStore } from '../../stores';
+  import type { Goal, GoalType } from '../../domain/goal';
   import { getLocalDateString } from '../../domain/date-utils';
 
   export let isOpen: boolean = false;
+  export let goalToEdit: Goal | null = null;
+  export let initialMilestoneId: string | null = null;
   export let onClose: () => void;
 
   let title: string = '';
@@ -11,9 +13,34 @@
   let selectedCategoryId: string = '';
   let selectedType: GoalType = 'FIXED_DAILY';
   let targetMinutes: number = 45;
+  let selectedMilestoneId: string | null = null;
 
-  $: if (isOpen && !selectedCategoryId && $categoryStore.categories.length > 0) {
-    selectedCategoryId = $categoryStore.selectedCategoryId || $categoryStore.categories[0].id;
+  $: if (isOpen) {
+    if (goalToEdit) {
+      title = goalToEdit.title;
+      description = goalToEdit.description || '';
+      selectedCategoryId = goalToEdit.categoryId;
+      selectedType = goalToEdit.type;
+      targetMinutes = Math.max(5, Math.round(goalToEdit.targetDurationSec / 60));
+      selectedMilestoneId = goalToEdit.milestoneId || null;
+    } else {
+      title = '';
+      description = '';
+      selectedType = 'FIXED_DAILY';
+      targetMinutes = 45;
+      selectedMilestoneId = initialMilestoneId || null;
+
+      if (selectedMilestoneId) {
+        const ms = $milestoneStore.milestonesWithProgress.find(m => m.milestone.id === selectedMilestoneId);
+        if (ms && ms.milestone.categoryId) {
+          selectedCategoryId = ms.milestone.categoryId;
+        } else {
+          selectedCategoryId = $categoryStore.selectedCategoryId || ($categoryStore.categories[0]?.id ?? '');
+        }
+      } else {
+        selectedCategoryId = $categoryStore.selectedCategoryId || ($categoryStore.categories[0]?.id ?? '');
+      }
+    }
   }
 
   const durationPresets = [30, 45, 60, 90, 120];
@@ -21,16 +48,31 @@
   async function handleSave() {
     if (!title.trim()) return;
 
-    await goalStore.createGoal({
-      title: title.trim(),
-      description: description.trim() || undefined,
-      categoryId: selectedCategoryId,
-      type: selectedType,
-      targetDurationSec: targetMinutes * 60,
-      date: selectedType === 'DAILY' ? getLocalDateString() : undefined,
-      cycleId: selectedType === 'CYCLE' ? 'cycle_08' : undefined,
-    });
+    if (goalToEdit) {
+      await goalStore.updateGoal(goalToEdit.id, {
+        title: title.trim(),
+        description: description.trim() || undefined,
+        categoryId: selectedCategoryId,
+        type: selectedType,
+        targetDurationSec: targetMinutes * 60,
+        date: selectedType === 'DAILY' ? (goalToEdit.date || getLocalDateString()) : undefined,
+        cycleId: selectedType === 'CYCLE' ? (goalToEdit.cycleId || 'cycle_08') : undefined,
+        milestoneId: selectedMilestoneId || undefined,
+      });
+    } else {
+      await goalStore.createGoal({
+        title: title.trim(),
+        description: description.trim() || undefined,
+        categoryId: selectedCategoryId,
+        type: selectedType,
+        targetDurationSec: targetMinutes * 60,
+        date: selectedType === 'DAILY' ? getLocalDateString() : undefined,
+        cycleId: selectedType === 'CYCLE' ? 'cycle_08' : undefined,
+        milestoneId: selectedMilestoneId || undefined,
+      });
+    }
 
+    await milestoneStore.refresh();
     title = '';
     description = '';
     onClose();
@@ -50,13 +92,15 @@
       <!-- Header -->
       <div class="flex items-center justify-between pt-1 border-b-2 border-ink-black/15 pb-3">
         <div>
-          <h2 class="text-xl font-bold text-forest-dark tracking-tight leading-tight">CRIAR NOVA META</h2>
+          <h2 class="text-xl font-bold text-forest-dark tracking-tight leading-tight uppercase">
+            {goalToEdit ? 'EDITAR META' : 'CRIAR NOVA META'}
+          </h2>
           <p class="text-xs text-on-surface-variant font-medium mt-0.5">Caderno de Compromissos Analógicos</p>
         </div>
         <button
           type="button"
           onclick={onClose}
-          class="w-8 h-8 rounded-lg bg-surface-container hover:bg-surface-container-high stamp-border flex items-center justify-center text-forest-dark btn-press"
+          class="w-8 h-8 rounded-lg bg-surface-container hover:bg-surface-container-high stamp-border flex items-center justify-center text-forest-dark btn-press cursor-pointer"
           title="Fechar"
         >
           <span class="material-symbols-outlined text-[18px]">close</span>
@@ -91,6 +135,31 @@
             placeholder="Ex.: Schemas validados e 100% dos testes passando..."
             class="w-full bg-surface-container-low p-2.5 rounded-lg stamp-border text-sm text-ink-black placeholder:text-paper-border outline-none font-medium focus:bg-surface-bright transition-all"
           />
+        </div>
+
+        <!-- Vínculo com Milestone (Opcional) -->
+        <div>
+          <label for="goal-ms-select" class="block text-xs font-bold uppercase tracking-wider text-forest-dark mb-1">
+            Milestone Vinculado (Opcional)
+          </label>
+          <select
+            id="goal-ms-select"
+            bind:value={selectedMilestoneId}
+            onchange={() => {
+              if (selectedMilestoneId) {
+                const ms = $milestoneStore.milestonesWithProgress.find(m => m.milestone.id === selectedMilestoneId);
+                if (ms && ms.milestone.categoryId) {
+                  selectedCategoryId = ms.milestone.categoryId;
+                }
+              }
+            }}
+            class="w-full bg-surface-container-low p-2.5 rounded-lg stamp-border text-sm text-ink-black font-medium outline-none focus:bg-surface-bright transition-all"
+          >
+            <option value={null}>Nenhum (Meta Avulsa)</option>
+            {#each $milestoneStore.milestonesWithProgress.filter(m => m.milestone.status === 'ACTIVE') as m (m.milestone.id)}
+              <option value={m.milestone.id}>🎯 {m.milestone.title}</option>
+            {/each}
+          </select>
         </div>
 
         <!-- 3. Categoria de Trabalho -->
@@ -187,7 +256,7 @@
         <button
           type="button"
           onclick={onClose}
-          class="btn-press px-4 py-2 rounded-lg stamp-border text-xs font-bold uppercase text-on-surface-variant hover:bg-surface-container"
+          class="btn-press px-4 py-2 rounded-lg stamp-border text-xs font-bold uppercase text-on-surface-variant hover:bg-surface-container cursor-pointer"
         >
           Cancelar
         </button>
@@ -198,7 +267,7 @@
           class="btn-press px-5 py-2 rounded-lg bg-forest-dark hover:bg-forest-container disabled:opacity-50 text-surface-bright stamp-border brutal-shadow text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
         >
           <span class="material-symbols-outlined text-[16px] text-amber-gold">check_circle</span>
-          Salvar Meta
+          {goalToEdit ? 'Salvar Alterações' : 'Salvar Meta'}
         </button>
       </div>
     </div>

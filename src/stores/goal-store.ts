@@ -1,6 +1,6 @@
 import { writable, type Readable } from 'svelte/store';
 import type { IGoalRepository } from '../domain/goal-repository';
-import type { GoalWithProgress, CreateGoalParams, GoalType } from '../domain/goal';
+import type { GoalWithProgress, CreateGoalParams, UpdateGoalParams, GoalType } from '../domain/goal';
 import { getLocalDateString } from '../domain/date-utils';
 
 export type GoalFilter = 'ALL' | 'FIXED' | 'DAILY' | 'CYCLE';
@@ -17,6 +17,8 @@ export interface GoalStore extends Readable<GoalStoreState> {
   setFilter(filter: GoalFilter): void;
   selectGoal(goalId: string | null): void;
   createGoal(params: CreateGoalParams): Promise<void>;
+  updateGoal(id: string, params: UpdateGoalParams): Promise<void>;
+  deactivateGoal(id: string): Promise<void>;
   deleteGoal(id: string): Promise<void>;
   getFilteredGoals(): GoalWithProgress[];
 }
@@ -62,9 +64,21 @@ export function createGoalStore(
     await refresh();
   }
 
-  async function deleteGoal(id: string): Promise<void> {
-    await repository.deleteGoal(id);
+  async function updateGoal(id: string, params: UpdateGoalParams): Promise<void> {
+    await repository.updateGoal(id, params);
     await refresh();
+  }
+
+  async function deactivateGoal(id: string): Promise<void> {
+    await repository.deactivateGoal(id);
+    if (currentState.selectedGoalId === id) {
+      update(s => ({ ...s, selectedGoalId: null }));
+    }
+    await refresh();
+  }
+
+  async function deleteGoal(id: string): Promise<void> {
+    await deactivateGoal(id);
   }
 
   function getFilteredGoals(): GoalWithProgress[] {
@@ -88,6 +102,8 @@ export function createGoalStore(
     setFilter,
     selectGoal,
     createGoal,
+    updateGoal,
+    deactivateGoal,
     deleteGoal,
     getFilteredGoals,
   };

@@ -4,13 +4,7 @@ export interface Category {
   icon: string;
   colorToken?: string;
   isDefault?: boolean;
-  createdAt: string;
-}
-
-export interface Subactivity {
-  id: string;
-  categoryId: string;
-  name: string;
+  isActive?: boolean;
   createdAt: string;
 }
 
@@ -21,10 +15,10 @@ export interface CreateCategoryParams {
   colorToken?: string;
 }
 
-export interface CreateSubactivityParams {
-  id?: string;
-  categoryId: string;
-  name: string;
+export interface UpdateCategoryParams {
+  name?: string;
+  icon?: string;
+  colorToken?: string;
 }
 
 export interface DefaultCategorySeed {
@@ -32,7 +26,6 @@ export interface DefaultCategorySeed {
   name: string;
   icon: string;
   colorToken?: string;
-  defaultSubactivities: string[];
 }
 
 export const DEFAULT_CATEGORIES: DefaultCategorySeed[] = [
@@ -41,48 +34,24 @@ export const DEFAULT_CATEGORIES: DefaultCategorySeed[] = [
     name: 'JOURNAL',
     icon: 'auto_stories',
     colorToken: 'amber-gold',
-    defaultSubactivities: [
-      'Reflexão Semanal',
-      'Brain Dump',
-      'Registro de Hábitos',
-      'Páginas Matinais',
-    ],
   },
   {
     id: 'cat_dev',
     name: 'CÓDIGO & DEV',
     icon: 'terminal',
     colorToken: 'forest-dark',
-    defaultSubactivities: [
-      'Refatoração',
-      'Implementação',
-      'Code Review',
-      'Bugfix',
-    ],
   },
   {
     id: 'cat_writing',
     name: 'ESCRITA & ZINE',
     icon: 'history_edu',
     colorToken: 'terracotta',
-    defaultSubactivities: [
-      'Draft de Artigo',
-      'Edição',
-      'Notas',
-      'Pesquisa',
-    ],
   },
   {
     id: 'cat_study',
     name: 'ESTUDO & LEITURA',
     icon: 'menu_book',
     colorToken: 'terracotta-dark',
-    defaultSubactivities: [
-      'Livros Técnicos',
-      'Artigos',
-      'Cursos',
-      'Anotações',
-    ],
   },
 ];
 
@@ -94,16 +63,7 @@ export function createCategoryEntity(params: CreateCategoryParams): Category {
     icon: params.icon.trim(),
     colorToken: params.colorToken,
     isDefault: false,
-    createdAt: new Date().toISOString(),
-  };
-}
-
-export function createSubactivityEntity(params: CreateSubactivityParams): Subactivity {
-  const id = params.id || `sub_${crypto.randomUUID()}`;
-  return {
-    id,
-    categoryId: params.categoryId,
-    name: params.name.trim(),
+    isActive: true,
     createdAt: new Date().toISOString(),
   };
 }

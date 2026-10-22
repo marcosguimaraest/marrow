@@ -54,7 +54,7 @@ describe('InMemoryGoalRepository', () => {
     expect(zineGoalProgress?.progress.statusText).toBe('EM ANDAMENTO');
   });
 
-  it('should delete a goal', async () => {
+  it('should deactivate a goal on deleteGoal', async () => {
     const goal = await goalRepo.createGoal({
       title: 'Temp Goal',
       categoryId: 'cat_dev',
@@ -64,7 +64,52 @@ describe('InMemoryGoalRepository', () => {
     });
 
     await goalRepo.deleteGoal(goal.id);
+    const all = await goalRepo.findAll();
+    expect(all.some(g => g.id === goal.id)).toBe(false);
+
     const found = await goalRepo.findById(goal.id);
-    expect(found).toBeNull();
+    expect(found?.isActive).toBe(false);
+  });
+
+  it('should allow updating an existing goal', async () => {
+    const goal = await goalRepo.createGoal({
+      title: 'Original Title',
+      categoryId: 'cat_dev',
+      type: 'DAILY',
+      targetDurationSec: 1800,
+      date: '2026-10-21',
+    });
+
+    const updated = await goalRepo.updateGoal(goal.id, {
+      title: 'Updated Title',
+      targetDurationSec: 3600,
+    });
+
+    expect(updated.title).toBe('Updated Title');
+    expect(updated.targetDurationSec).toBe(3600);
+    expect(updated.categoryId).toBe('cat_dev');
+  });
+
+  it('should deactivate a goal and exclude it from active listings', async () => {
+    const today = '2026-10-21';
+    const goal = await goalRepo.createGoal({
+      title: 'Goal to Deactivate',
+      categoryId: 'cat_dev',
+      type: 'DAILY',
+      targetDurationSec: 1800,
+      date: today,
+    });
+
+    await goalRepo.deactivateGoal(goal.id);
+
+    const all = await goalRepo.findAll();
+    expect(all.some(g => g.id === goal.id)).toBe(false);
+
+    const activeWithProgress = await goalRepo.findGoalsWithProgressForDate(today);
+    expect(activeWithProgress.some(g => g.goal.id === goal.id)).toBe(false);
+
+    // findById still retrieves it (or has isActive = false)
+    const found = await goalRepo.findById(goal.id);
+    expect(found?.isActive).toBe(false);
   });
 });

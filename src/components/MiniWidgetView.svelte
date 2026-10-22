@@ -19,7 +19,6 @@
   $: filledBlocksCount = Math.floor((actualFocusSec / totalPlannedSec) * 12);
 
   $: activeCategory = $categoryStore.categories.find(c => c.id === session?.categoryId);
-  $: activeSubactivity = $categoryStore.subactivities.find(s => s.id === session?.subactivityId);
 
   function handleDefinedPause(min: number) {
     sessionStore.pauseSession({ mode: 'defined', durationMin: min });
@@ -103,11 +102,6 @@
                 <span class="text-[9px] font-bold bg-amber-container text-amber-gold px-2 py-0.5 rounded-full uppercase tracking-wider">
                   {activeCategory ? activeCategory.name : 'GERAL'}
                 </span>
-                {#if activeSubactivity}
-                  <span class="text-[9px] font-bold bg-surface-dim text-on-surface px-1.5 py-0.5 rounded stamp-border truncate">
-                    {activeSubactivity.name}
-                  </span>
-                {/if}
               </div>
               <h4 class="text-[13px] font-bold text-forest-dark tracking-tight leading-tight truncate">
                 {session?.mission || 'Nenhum bloco ativo no momento'}

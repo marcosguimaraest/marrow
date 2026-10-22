@@ -1,8 +1,8 @@
-# Especificação: Domínio de Categorias de Trabalho & Sub-atividades
+# Especificação: Domínio de Categorias de Trabalho
 
 ## 1. Conceito do Domínio
 As **Categorias de Trabalho** organizam os blocos de atenção consciente em grandes territórios temáticos de foco (ex.: `JOURNAL`, `CÓDIGO & DEV`, `ESCRITA & ZINE`, `ESTUDO & LEITURA`).
-Cada categoria pode conter **Sub-atividades** (tarefas ou intenções granulares como `Reflexão Semanal`, `Brain Dump`, `Refatoração`, etc.), criadas previamente ou adicionadas em tempo real durante a rotina.
+*(Nota: O conceito legado de sub-atividades granulares foi descontinuado em favor da vinculação explícita de Metas e Milestones).*
 
 ## 2. Entidades de Domínio
 
@@ -13,14 +13,14 @@ export interface Category {
   icon: string; // Identificador de ícone Material Symbols
   colorToken?: string; // Token de cor brutalista opcional
   isDefault?: boolean; // Flag indicando categoria padrão do sistema
+  isActive?: boolean; // Flag de soft delete (padrão true)
   createdAt: string; // ISO 8601
 }
 
-export interface Subactivity {
-  id: string;
-  categoryId: string;
-  name: string;
-  createdAt: string;
+export interface UpdateCategoryParams {
+  name?: string;
+  icon?: string;
+  colorToken?: string;
 }
 ```
 
@@ -33,22 +33,19 @@ CREATE TABLE IF NOT EXISTS categories (
   icon TEXT NOT NULL,
   color_token TEXT,
   is_default INTEGER DEFAULT 0,
+  is_active INTEGER DEFAULT 1,
   created_at TEXT NOT NULL
 );
-
-CREATE TABLE IF NOT EXISTS subactivities (
-  id TEXT PRIMARY KEY,
-  category_id TEXT NOT NULL,
-  name TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_subactivities_category_id ON subactivities (category_id);
 ```
 
-## 4. Categorias Padrão (Seed)
-1. `cat_journal` (`JOURNAL` / `auto_stories`): `Reflexão Semanal`, `Brain Dump`, `Registro de Hábitos`, `Páginas Matinais`.
-2. `cat_dev` (`CÓDIGO & DEV` / `terminal`): `Refatoração`, `Implementação`, `Code Review`, `Bugfix`.
-3. `cat_writing` (`ESCRITA & ZINE` / `history_edu`): `Draft de Artigo`, `Edição`, `Notas`, `Pesquisa`.
-4. `cat_study` (`ESTUDO & LEITURA` / `menu_book`): `Livros Técnicos`, `Artigos`, `Cursos`, `Anotações`.
+## 4. Regras de Negócio e Ciclo de Vida
+1. **Edição:** Categorias (nome, ícone) podem ser editadas a qualquer momento. Categorias padrão do sistema também podem ser renomeadas e ter seus ícones atualizados.
+2. **Desativação (Soft Delete):** A remoção de categorias é realizada através de desativação (`is_active = 0`), preservando integralmente o histórico de tempo e stamps de sessões passadas.
+3. **Proteção de Categorias Padrão:** Categorias fundamentais do sistema (`isDefault: true` / `is_default: 1`) não podem ser desativadas.
+4. **Validação de Metas Ativas:** Uma categoria personalizada não pode ser desativada se houver metas ativas vinculadas a ela. O usuário deve desativar as metas associadas previamente.
+
+## 5. Categorias Padrão (Seed)
+1. `cat_journal` (`JOURNAL` / `auto_stories`)
+2. `cat_dev` (`CÓDIGO & DEV` / `terminal`)
+3. `cat_writing` (`ESCRITA & ZINE` / `history_edu`)
+4. `cat_study` (`ESTUDO & LEITURA` / `menu_book`)

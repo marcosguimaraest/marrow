@@ -1,6 +1,7 @@
 import type { Session } from './session';
 
 export type GoalType = 'FIXED_DAILY' | 'DAILY' | 'CYCLE';
+export type GoalStatus = 'ACTIVE' | 'COMPLETED' | 'ARCHIVED' | 'ABANDONED';
 
 export interface Goal {
   id: string;
@@ -11,6 +12,9 @@ export interface Goal {
   targetDurationSec: number;
   date?: string; // YYYY-MM-DD (para DAILY)
   cycleId?: string; // (para CYCLE)
+  milestoneId?: string; // Vínculo com Milestone (opcional)
+  status?: GoalStatus; // Ciclo de vida (ACTIVE, COMPLETED, ARCHIVED, ABANDONED)
+  isActive?: boolean;
   createdAt: string;
   completedAt?: string;
 }
@@ -41,6 +45,20 @@ export interface CreateGoalParams {
   targetDurationSec: number;
   date?: string;
   cycleId?: string;
+  milestoneId?: string;
+  status?: GoalStatus;
+}
+
+export interface UpdateGoalParams {
+  title?: string;
+  description?: string;
+  categoryId?: string;
+  type?: GoalType;
+  targetDurationSec?: number;
+  date?: string;
+  cycleId?: string;
+  milestoneId?: string;
+  status?: GoalStatus;
 }
 
 export function formatDurationHuman(sec: number): string {
@@ -64,8 +82,8 @@ export function calculateGoalProgress(goal: Goal, sessions: Session[]): GoalProg
   }
 
   const rawPercentage = (accumulatedSec / Math.max(1, goal.targetDurationSec)) * 100;
-  const percentage = Math.min(100, Math.round(rawPercentage));
-  const isCompleted = accumulatedSec >= goal.targetDurationSec;
+  const isCompleted = accumulatedSec >= goal.targetDurationSec || goal.status === 'COMPLETED';
+  const percentage = isCompleted ? 100 : Math.min(100, Math.round(rawPercentage));
 
   let statusText: 'NÃO INICIADA' | 'EM ANDAMENTO' | '100% CONCLUÍDA' = 'NÃO INICIADA';
   if (isCompleted) {
@@ -100,6 +118,9 @@ export function createGoalEntity(params: CreateGoalParams): Goal {
     targetDurationSec: params.targetDurationSec,
     date: params.date,
     cycleId: params.cycleId,
+    milestoneId: params.milestoneId,
+    status: params.status || 'ACTIVE',
+    isActive: true,
     createdAt: new Date().toISOString(),
   };
 }

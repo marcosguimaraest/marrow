@@ -39,4 +39,25 @@ describe('goalStore', () => {
     const created = state.goalsWithProgress.find(g => g.goal.title === 'Meta Teste Store');
     expect(created).toBeDefined();
   });
+
+  it('should update a goal and refresh the store', async () => {
+    const state = get(store);
+    const firstGoal = state.goalsWithProgress[0].goal;
+    await store.updateGoal(firstGoal.id, { title: 'Título Atualizado' });
+    const updated = get(store);
+    const found = updated.goalsWithProgress.find(g => g.goal.id === firstGoal.id);
+    expect(found?.goal.title).toBe('Título Atualizado');
+  });
+
+  it('should deactivate a goal and unselect if selected', async () => {
+    const state = get(store);
+    const firstGoal = state.goalsWithProgress[0].goal;
+    store.selectGoal(firstGoal.id);
+    expect(get(store).selectedGoalId).toBe(firstGoal.id);
+
+    await store.deactivateGoal(firstGoal.id);
+    const updated = get(store);
+    expect(updated.goalsWithProgress.some(g => g.goal.id === firstGoal.id)).toBe(false);
+    expect(updated.selectedGoalId).toBeNull();
+  });
 });

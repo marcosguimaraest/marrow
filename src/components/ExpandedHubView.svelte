@@ -6,29 +6,173 @@
     windowStore,
     categoryStore,
     goalStore,
+    milestoneStore,
     audioService,
   } from '../stores';
   import { formatDurationMinutesSeconds } from '../domain/daily-stats';
   import NewGoalModal from './modals/NewGoalModal.svelte';
+  import NewMilestoneModal from './modals/NewMilestoneModal.svelte';
   import NewCategoryModal from './modals/NewCategoryModal.svelte';
+  import ConfirmModal from './modals/ConfirmModal.svelte';
   import type { GoalFilter } from '../stores/goal-store';
+  import type { MilestoneFilter } from '../stores/milestone-store';
   import type { LifeTerritory } from '../domain/session';
+  import type { Category } from '../domain/category';
+  import type { Goal } from '../domain/goal';
+  import type { Milestone, MilestoneStatus } from '../domain/milestone';
 
   let selectedDurationMin: number = 45;
   let customDurationMin: number = 30;
   let isCustomDurationActive: boolean = false;
   let missionText: string = '';
   let shieldEnabled: boolean = true;
-  let newSubactivityName: string = '';
 
+  let leftPanelTab: 'METAS' | 'MILESTONES' = 'METAS';
   let isNewGoalModalOpen: boolean = false;
+  let goalToEdit: Goal | null = null;
+  let initialMilestoneIdForNewGoal: string | null = null;
+
+  let isNewMilestoneModalOpen: boolean = false;
+  let milestoneToEdit: Milestone | null = null;
+  let expandedMilestoneIds: Set<string> = new Set();
+
   let isNewCategoryModalOpen: boolean = false;
+  let categoryToEdit: Category | null = null;
+
+  let isConfirmModalOpen: boolean = false;
+  let confirmTitle: string = 'CONFIRMAR';
+  let confirmSubtitle: string = 'Aviso do Sistema';
+  let confirmMessage: string = '';
+  let confirmConfirmText: string = 'Confirmar';
+  let confirmCancelText: string = 'Cancelar';
+  let confirmIsAlertOnly: boolean = false;
+  let confirmIsDestructive: boolean = false;
+  let confirmAction: () => void = () => {};
 
   onMount(async () => {
     await categoryStore.init();
     await dailyStatsStore.refresh();
     await goalStore.refresh();
+    await milestoneStore.refresh();
   });
+
+  function openNewGoalModal() {
+    initialMilestoneIdForNewGoal = null;
+    goalToEdit = null;
+    isNewGoalModalOpen = true;
+  }
+
+  function openEditGoal(goal: Goal) {
+    goalToEdit = goal;
+    isNewGoalModalOpen = true;
+  }
+
+  function openNewMilestoneModal() {
+    milestoneToEdit = null;
+    isNewMilestoneModalOpen = true;
+  }
+
+  function openEditMilestone(ms: Milestone) {
+    milestoneToEdit = ms;
+    isNewMilestoneModalOpen = true;
+  }
+
+  function openNewGoalForMilestone(msId: string) {
+    initialMilestoneIdForNewGoal = msId;
+    goalToEdit = null;
+    isNewGoalModalOpen = true;
+  }
+
+  function toggleExpandMilestone(id: string) {
+    if (expandedMilestoneIds.has(id)) {
+      expandedMilestoneIds.delete(id);
+    } else {
+      expandedMilestoneIds.add(id);
+    }
+    expandedMilestoneIds = new Set(expandedMilestoneIds);
+  }
+
+  function promptDeactivateMilestone(ms: Milestone) {
+    confirmTitle = 'DESATIVAR MILESTONE';
+    confirmSubtitle = 'Marco Estratégico';
+    confirmMessage = `Deseja realmente desativar o milestone "${ms.title}"?\n\nSuas metas vinculadas serão preservadas como metas normais.`;
+    confirmConfirmText = 'Desativar Milestone';
+    confirmCancelText = 'Cancelar';
+    confirmIsAlertOnly = false;
+    confirmIsDestructive = true;
+    confirmAction = async () => {
+      await milestoneStore.deactivateMilestone(ms.id);
+    };
+    isConfirmModalOpen = true;
+  }
+
+  async function handleMilestoneStatusChange(msId: string, status: MilestoneStatus) {
+    await milestoneStore.updateStatus(msId, status);
+  }
+
+  function promptDeactivateGoal(goal: Goal) {
+    confirmTitle = 'DESATIVAR META';
+    confirmSubtitle = 'Compromisso de Foco';
+    confirmMessage = `Deseja realmente desativar a meta "${goal.title}"?\n\nEla deixará de ser listada nos compromissos ativos, mas todo o tempo acumulado nas sessões anteriores será preservado no histórico do Marrow.`;
+    confirmConfirmText = 'Desativar Meta';
+    confirmCancelText = 'Manter Meta';
+    confirmIsAlertOnly = false;
+    confirmIsDestructive = true;
+    confirmAction = async () => {
+      await goalStore.deactivateGoal(goal.id);
+    };
+    isConfirmModalOpen = true;
+  }
+
+  function openNewCategoryModal() {
+    categoryToEdit = null;
+    isNewCategoryModalOpen = true;
+  }
+
+  function openEditCategory(cat: Category) {
+    categoryToEdit = cat;
+    isNewCategoryModalOpen = true;
+  }
+
+  function promptDeactivateCategory(cat: Category) {
+    if (cat.isDefault) {
+      confirmTitle = 'CATEGORIA PADRÃO';
+      confirmSubtitle = 'Proteção do Sistema';
+      confirmMessage = `A categoria "${cat.name}" é uma categoria fundamental do Marrow e não pode ser desativada.\n\nVocê pode renomeá-la ou trocar seu ícone clicando no botão de editar.`;
+      confirmIsAlertOnly = true;
+      confirmIsDestructive = false;
+      isConfirmModalOpen = true;
+      return;
+    }
+
+    const activeGoals = $goalStore.goalsWithProgress.filter(
+      g => g.goal.categoryId === cat.id && g.goal.isActive !== false
+    );
+
+    if (activeGoals.length > 0) {
+      confirmTitle = 'BLOQUEIO DE CATEGORIA';
+      confirmSubtitle = 'Metas Ativas Vinculadas';
+      confirmMessage = `Não é possível desativar a categoria "${cat.name}".\n\nExistem ${activeGoals.length} meta(s) ativa(s) associada(s) a ela:\n` +
+        activeGoals.map(g => `• ${g.goal.title}`).join('\n') +
+        `\n\nDesative essas metas primeiro antes de desativar a categoria.`;
+      confirmIsAlertOnly = true;
+      confirmIsDestructive = false;
+      isConfirmModalOpen = true;
+      return;
+    }
+
+    confirmTitle = 'DESATIVAR CATEGORIA';
+    confirmSubtitle = 'Território de Trabalho';
+    confirmMessage = `Deseja realmente desativar a categoria "${cat.name}"?\n\nSuas sub-atividades também serão desativadas. O histórico de sessões anteriores permanecerá intacto nas estatísticas gerais.`;
+    confirmConfirmText = 'Desativar Categoria';
+    confirmCancelText = 'Cancelar';
+    confirmIsAlertOnly = false;
+    confirmIsDestructive = true;
+    confirmAction = async () => {
+      await categoryStore.deactivateCategory(cat.id);
+    };
+    isConfirmModalOpen = true;
+  }
 
   function selectStandardDuration() {
     isCustomDurationActive = false;
@@ -54,12 +198,6 @@
     }
   }
 
-  async function handleAddSubactivity() {
-    if (!newSubactivityName.trim()) return;
-    await categoryStore.createSubactivity(newSubactivityName.trim());
-    newSubactivityName = '';
-  }
-
   function mapCategoryToLegacyTerritory(catName: string): LifeTerritory {
     if (catName.includes('DEV') || catName.includes('CÓDIGO')) return 'TRABALHO_PROFUNDO';
     if (catName.includes('ESTUDO') || catName.includes('LEITURA')) return 'ESTUDO_LEITURA';
@@ -69,8 +207,7 @@
 
   async function handleStartSession() {
     const activeCat = $categoryStore.categories.find(c => c.id === $categoryStore.selectedCategoryId);
-    const activeSub = $categoryStore.subactivities.find(s => s.id === $categoryStore.selectedSubactivityId);
-    const mission = missionText.trim() || (activeSub ? activeSub.name : (activeCat ? activeCat.name : 'Bloco de Foco Consciente'));
+    const mission = missionText.trim() || (activeCat ? activeCat.name : 'Bloco de Foco Consciente');
 
     const legacyTerritory = activeCat ? mapCategoryToLegacyTerritory(activeCat.name) : 'TRABALHO_PROFUNDO';
 
@@ -80,7 +217,6 @@
       plannedDurationSec: selectedDurationMin * 60,
       shieldEnabled,
       categoryId: $categoryStore.selectedCategoryId,
-      subactivityId: $categoryStore.selectedSubactivityId ?? undefined,
       goalId: $goalStore.selectedGoalId ?? undefined,
     });
 
@@ -105,11 +241,22 @@
     return true;
   });
 
+  $: filteredMilestones = $milestoneStore.milestonesWithProgress.filter(m => {
+    if ($milestoneStore.activeFilter === 'ACTIVE') return m.milestone.status === 'ACTIVE';
+    if ($milestoneStore.activeFilter === 'COMPLETED') return m.milestone.status === 'COMPLETED';
+    if ($milestoneStore.activeFilter === 'ARCHIVED') return m.milestone.status === 'ARCHIVED' || m.milestone.status === 'ABANDONED';
+    return true;
+  });
+
   $: completedGoalsCount = $goalStore.goalsWithProgress.filter(g => g.progress.isCompleted).length;
   $: activeGoalsCount = $goalStore.goalsWithProgress.filter(g => g.progress.accumulatedSec > 0).length;
 
   function setGoalFilter(filter: GoalFilter) {
     goalStore.setFilter(filter);
+  }
+
+  function setMilestoneFilter(filter: MilestoneFilter) {
+    milestoneStore.setFilter(filter);
   }
 
   function toggleGoalSelection(goalId: string) {
@@ -212,144 +359,414 @@
   <div class="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
 
     <!-- ==========================================
-         PANEL 1: METAS FIXAS & DIÁRIAS (4 COLS)
+         PANEL 1: METAS & MILESTONES (4 COLS)
          ========================================== -->
     <section class="lg:col-span-4 flex flex-col">
       <div class="relative bg-surface-container p-5 rounded-marrow stamp-border-thick brutal-shadow flex flex-col">
         <!-- Washi label badge -->
         <div class="absolute -top-3.5 left-6 px-4 py-1 washi-tape-amber -rotate-2 pointer-events-none rounded-sm flex items-center justify-center">
-          <span class="text-[10px] text-forest-dark font-extrabold uppercase tracking-widest">SISTEMA DE METAS</span>
+          <span class="text-[10px] text-forest-dark font-extrabold uppercase tracking-widest">
+            {leftPanelTab === 'METAS' ? 'COMPROMISSOS & METAS' : 'MARCOS & PROJETOS'}
+          </span>
         </div>
 
-        <div class="flex items-center justify-between pb-3 pt-2">
-          <div>
-            <h2 class="text-xl font-bold text-forest-dark tracking-tight leading-none">METAS DO CICLO</h2>
-            <p class="text-xs font-medium text-on-surface-variant mt-1">Fixas &amp; Diárias do Dia</p>
-          </div>
+        <!-- Top Switcher: METAS | MILESTONES -->
+        <div class="flex items-center gap-1.5 pt-2 mb-3 p-1 bg-surface-dim rounded-lg stamp-border text-center">
           <button
             type="button"
-            onclick={() => isNewGoalModalOpen = true}
-            class="btn-press flex items-center gap-1 text-[11px] bg-forest-dark hover:bg-forest-container text-surface-bright px-3 py-1.5 rounded-lg stamp-border brutal-shadow-sm font-bold uppercase tracking-wider transition-all cursor-pointer"
+            onclick={() => leftPanelTab = 'METAS'}
+            class="flex-1 py-1.5 text-[11px] font-bold uppercase rounded-md transition-all cursor-pointer {leftPanelTab === 'METAS' ? 'bg-forest-dark text-surface-bright brutal-shadow-sm' : 'text-on-surface hover:bg-surface-bright'}"
           >
-            <span class="material-symbols-outlined text-[14px]">add</span>Nova Meta
-          </button>
-        </div>
-
-        <!-- Filter tabs styled as analog index pills -->
-        <div class="flex items-center gap-1 my-3 p-1 bg-surface-dim rounded-lg stamp-border text-center">
-          <button
-            type="button"
-            onclick={() => setGoalFilter('ALL')}
-            class="flex-1 py-1 text-[11px] font-bold uppercase rounded-md transition-all cursor-pointer {$goalStore.activeFilter === 'ALL' ? 'bg-forest-dark text-surface-bright brutal-shadow-sm' : 'text-on-surface hover:bg-surface-bright'}"
-          >
-            Todas ({$goalStore.goalsWithProgress.length})
+            Metas ({$goalStore.goalsWithProgress.length})
           </button>
           <button
             type="button"
-            onclick={() => setGoalFilter('FIXED')}
-            class="flex-1 py-1 text-[11px] font-bold uppercase rounded-md transition-all cursor-pointer {$goalStore.activeFilter === 'FIXED' ? 'bg-forest-dark text-surface-bright brutal-shadow-sm' : 'text-on-surface hover:bg-surface-bright'}"
+            onclick={() => leftPanelTab = 'MILESTONES'}
+            class="flex-1 py-1.5 text-[11px] font-bold uppercase rounded-md transition-all cursor-pointer {leftPanelTab === 'MILESTONES' ? 'bg-forest-dark text-surface-bright brutal-shadow-sm' : 'text-on-surface hover:bg-surface-bright'}"
           >
-            Fixas
-          </button>
-          <button
-            type="button"
-            onclick={() => setGoalFilter('DAILY')}
-            class="flex-1 py-1 text-[11px] font-bold uppercase rounded-md transition-all cursor-pointer {$goalStore.activeFilter === 'DAILY' ? 'bg-forest-dark text-surface-bright brutal-shadow-sm' : 'text-on-surface hover:bg-surface-bright'}"
-          >
-            Só Hoje
-          </button>
-          <button
-            type="button"
-            onclick={() => setGoalFilter('CYCLE')}
-            class="flex-1 py-1 text-[11px] font-bold uppercase rounded-md transition-all cursor-pointer {$goalStore.activeFilter === 'CYCLE' ? 'bg-forest-dark text-surface-bright brutal-shadow-sm' : 'text-on-surface hover:bg-surface-bright'}"
-          >
-            Ciclo
+            Milestones ({$milestoneStore.milestonesWithProgress.length})
           </button>
         </div>
 
-        <!-- Bento Modular Progress Cards -->
-        <div class="space-y-3 mt-1 max-h-[500px] overflow-y-auto pr-1">
-          {#if filteredGoals.length === 0}
-            <div class="p-6 text-center text-on-surface-variant text-xs bg-surface-container-low border border-dashed border-ink-black/30 rounded-lg">
-              Nenhuma meta cadastrada neste filtro.<br />Clique em "+ Nova Meta" acima para criar!
+        {#if leftPanelTab === 'METAS'}
+          <!-- METAS VIEW -->
+          <div class="flex items-center justify-between pb-2">
+            <div>
+              <h2 class="text-xl font-bold text-forest-dark tracking-tight leading-none">METAS DO CICLO</h2>
+              <p class="text-xs font-medium text-on-surface-variant mt-1">Fixas &amp; Diárias do Dia</p>
             </div>
-          {:else}
-            {#each filteredGoals as item (item.goal.id)}
-              {@const isSelected = $goalStore.selectedGoalId === item.goal.id}
-              {@const cat = $categoryStore.categories.find(c => c.id === item.goal.categoryId)}
-              <div
-                class="relative overflow-hidden rounded-marrow p-3.5 stamp-border brutal-shadow transition-transform hover:-translate-y-0.5 cursor-pointer {item.progress.isCompleted ? 'bg-forest-dark text-surface-bright' : 'bg-surface-bright text-on-surface'} {isSelected ? 'ring-2 ring-terracotta shadow-brutal-terracotta' : ''}"
-                onclick={() => toggleGoalSelection(item.goal.id)}
-                role="button"
-                tabindex="0"
-                onkeydown={(e) => { if (e.key === 'Enter') toggleGoalSelection(item.goal.id); }}
-              >
-                <!-- Amber / Sage Progress Wash for In-Progress Cards -->
-                {#if !item.progress.isCompleted && item.progress.percentage > 0}
-                  <div
-                    class="absolute top-0 bottom-0 left-0 bg-amber-gold/25 pointer-events-none rounded-l-[14px]"
-                    style="width: {item.progress.percentage}%;"
-                  ></div>
-                {/if}
+            <button
+              type="button"
+              onclick={openNewGoalModal}
+              class="btn-press flex items-center gap-1 text-[11px] bg-forest-dark hover:bg-forest-container text-surface-bright px-3 py-1.5 rounded-lg stamp-border brutal-shadow-sm font-bold uppercase tracking-wider transition-all cursor-pointer"
+            >
+              <span class="material-symbols-outlined text-[14px]">add</span>Nova Meta
+            </button>
+          </div>
 
-                <div class="relative z-10">
-                  <div class="flex items-start justify-between gap-2 mb-2">
-                    <div class="flex flex-wrap items-center gap-1.5">
-                      <span class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider {item.progress.isCompleted ? 'bg-[#002110] text-primary-fixed-dim' : 'bg-surface-container-highest text-on-surface'}">
-                        {cat ? cat.name : 'GERAL'}
-                      </span>
-                      <span class="text-[10px] px-2 py-0.5 rounded-full font-semibold {item.progress.isCompleted ? 'bg-forest-container text-surface-bright' : 'bg-surface-container text-on-surface'}">
-                        {item.goal.type === 'FIXED_DAILY' ? 'FIXA DIÁRIA' : (item.goal.type === 'CYCLE' ? 'CICLO' : 'SÓ HOJE')}
-                      </span>
+          <!-- Filter tabs styled as analog index pills -->
+          <div class="flex items-center gap-1 my-2.5 p-1 bg-surface-dim rounded-lg stamp-border text-center">
+            <button
+              type="button"
+              onclick={() => setGoalFilter('ALL')}
+              class="flex-1 py-1 text-[11px] font-bold uppercase rounded-md transition-all cursor-pointer {$goalStore.activeFilter === 'ALL' ? 'bg-forest-dark text-surface-bright brutal-shadow-sm' : 'text-on-surface hover:bg-surface-bright'}"
+            >
+              Todas ({$goalStore.goalsWithProgress.length})
+            </button>
+            <button
+              type="button"
+              onclick={() => setGoalFilter('FIXED')}
+              class="flex-1 py-1 text-[11px] font-bold uppercase rounded-md transition-all cursor-pointer {$goalStore.activeFilter === 'FIXED' ? 'bg-forest-dark text-surface-bright brutal-shadow-sm' : 'text-on-surface hover:bg-surface-bright'}"
+            >
+              Fixas
+            </button>
+            <button
+              type="button"
+              onclick={() => setGoalFilter('DAILY')}
+              class="flex-1 py-1 text-[11px] font-bold uppercase rounded-md transition-all cursor-pointer {$goalStore.activeFilter === 'DAILY' ? 'bg-forest-dark text-surface-bright brutal-shadow-sm' : 'text-on-surface hover:bg-surface-bright'}"
+            >
+              Só Hoje
+            </button>
+            <button
+              type="button"
+              onclick={() => setGoalFilter('CYCLE')}
+              class="flex-1 py-1 text-[11px] font-bold uppercase rounded-md transition-all cursor-pointer {$goalStore.activeFilter === 'CYCLE' ? 'bg-forest-dark text-surface-bright brutal-shadow-sm' : 'text-on-surface hover:bg-surface-bright'}"
+            >
+              Ciclo
+            </button>
+          </div>
+
+          <!-- Bento Modular Progress Cards -->
+          <div class="space-y-3 mt-1 max-h-[500px] overflow-y-auto pr-1">
+            {#if filteredGoals.length === 0}
+              <div class="p-6 text-center text-on-surface-variant text-xs bg-surface-container-low border border-dashed border-ink-black/30 rounded-lg">
+                Nenhuma meta cadastrada neste filtro.<br />Clique em "+ Nova Meta" acima para criar!
+              </div>
+            {:else}
+              {#each filteredGoals as item (item.goal.id)}
+                {@const isSelected = $goalStore.selectedGoalId === item.goal.id}
+                {@const cat = $categoryStore.categories.find(c => c.id === item.goal.categoryId)}
+                {@const linkedMs = $milestoneStore.milestonesWithProgress.find(m => m.milestone.id === item.goal.milestoneId)}
+                <div
+                  class="relative overflow-hidden rounded-marrow p-3.5 stamp-border brutal-shadow transition-transform hover:-translate-y-0.5 cursor-pointer {item.progress.isCompleted ? 'bg-forest-dark text-surface-bright' : 'bg-surface-bright text-on-surface'} {isSelected ? 'ring-2 ring-terracotta shadow-brutal-terracotta' : ''}"
+                  onclick={() => toggleGoalSelection(item.goal.id)}
+                  role="button"
+                  tabindex="0"
+                  onkeydown={(e) => { if (e.key === 'Enter') toggleGoalSelection(item.goal.id); }}
+                >
+                  {#if !item.progress.isCompleted && item.progress.percentage > 0}
+                    <div
+                      class="absolute top-0 bottom-0 left-0 bg-amber-gold/25 pointer-events-none rounded-l-[14px]"
+                      style="width: {item.progress.percentage}%;"
+                    ></div>
+                  {/if}
+
+                  <div class="relative z-10">
+                    <div class="flex items-start justify-between gap-2 mb-2">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider {item.progress.isCompleted ? 'bg-[#002110] text-primary-fixed-dim' : 'bg-surface-container-highest text-on-surface'}">
+                          {cat ? cat.name : 'GERAL'}
+                        </span>
+                        <span class="text-[10px] px-2 py-0.5 rounded-full font-semibold {item.progress.isCompleted ? 'bg-forest-container text-surface-bright' : 'bg-surface-container text-on-surface'}">
+                          {item.goal.type === 'FIXED_DAILY' ? 'FIXA DIÁRIA' : (item.goal.type === 'CYCLE' ? 'CICLO' : 'SÓ HOJE')}
+                        </span>
+                        {#if linkedMs}
+                          <span class="text-[10px] px-2 py-0.5 rounded-full font-bold stamp-border flex items-center gap-1 {item.progress.isCompleted ? 'bg-amber-gold text-forest-dark' : 'bg-amber-container text-amber-gold'}">
+                            <span class="material-symbols-outlined text-[11px]">flag</span>
+                            <span class="truncate max-w-[110px]">{linkedMs.milestone.title}</span>
+                          </span>
+                        {/if}
+                      </div>
+
+                      <div class="flex items-center gap-1">
+                        {#if isSelected}
+                          <span class="text-[10px] font-extrabold uppercase bg-terracotta text-surface-bright px-2 py-0.2 rounded-full stamp-border">
+                            ALVO ATIVO
+                          </span>
+                        {/if}
+                        {#if item.progress.isCompleted}
+                          <div class="w-6 h-6 rounded-full bg-surface-bright text-forest-dark flex items-center justify-center font-bold text-xs stamp-border">
+                            ✓
+                          </div>
+                        {:else}
+                          <span class="text-[11px] font-bold {item.progress.percentage > 0 ? 'bg-terracotta text-surface-bright' : 'bg-surface-container text-paper-border'} px-2 py-0.5 rounded-full brutal-shadow-sm">
+                            {item.progress.percentage}%
+                          </span>
+                        {/if}
+
+                        <!-- Ações Diretas da Meta -->
+                        <div class="flex items-center gap-1 ml-1.5">
+                          <button
+                            type="button"
+                            onclick={(e) => { e.stopPropagation(); openEditGoal(item.goal); }}
+                            class="w-6 h-6 rounded flex items-center justify-center bg-surface-container hover:bg-forest-dark hover:text-amber-gold stamp-border text-forest-dark transition-all btn-press cursor-pointer"
+                            title="Editar Meta"
+                          >
+                            <span class="material-symbols-outlined text-[13px]">edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            onclick={(e) => { e.stopPropagation(); promptDeactivateGoal(item.goal); }}
+                            class="w-6 h-6 rounded flex items-center justify-center bg-surface-container hover:bg-terracotta hover:text-white stamp-border text-forest-dark transition-all btn-press cursor-pointer"
+                            title="Desativar Meta"
+                          >
+                            <span class="material-symbols-outlined text-[13px]">delete</span>
+                          </button>
+                        </div>
+                      </div>
                     </div>
 
+                    <div>
+                      <h4 class="text-[15px] font-bold leading-snug tracking-tight mb-0.5 {item.progress.isCompleted ? 'text-white' : 'text-forest-dark'}">
+                        {item.goal.title}
+                      </h4>
+                      {#if item.goal.description}
+                        <p class="text-[11px] {item.progress.isCompleted ? 'text-primary-fixed-dim' : 'text-on-surface-variant'}">
+                          {item.goal.description}
+                        </p>
+                      {/if}
+                    </div>
+
+                    <div class="mt-3 pt-2.5 border-t {item.progress.isCompleted ? 'border-forest-container' : 'border-paper-border-variant'} flex items-center justify-between">
+                      <div class="flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-[15px] {item.progress.isCompleted ? 'text-primary-fixed' : (item.progress.percentage > 0 ? 'text-terracotta' : 'text-paper-border')}">
+                          {item.progress.isCompleted ? 'check_circle' : (item.progress.percentage > 0 ? 'hourglass_top' : 'radio_button_unchecked')}
+                        </span>
+                        <span class="text-[11px] font-bold uppercase {item.progress.isCompleted ? 'text-surface-bright' : 'text-on-surface-variant'}">
+                          {item.progress.statusText}
+                        </span>
+                      </div>
+                      <span class="text-[11px] px-2.5 py-0.5 rounded-md font-bold stamp-border {item.progress.isCompleted ? 'bg-[#002110] text-primary-fixed' : 'bg-surface-container-high text-forest-dark'}">
+                        {item.progress.formattedProgress}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              {/each}
+            {/if}
+          </div>
+        {:else}
+          <!-- MILESTONES VIEW -->
+          <div class="flex items-center justify-between pb-2">
+            <div>
+              <h2 class="text-xl font-bold text-forest-dark tracking-tight leading-none">MARCOS & PROJETOS</h2>
+              <p class="text-xs font-medium text-on-surface-variant mt-1">Compromissos Agregados de Longo Prazo</p>
+            </div>
+            <button
+              type="button"
+              onclick={openNewMilestoneModal}
+              class="btn-press flex items-center gap-1 text-[11px] bg-terracotta hover:bg-terracotta-dark text-surface-bright px-3 py-1.5 rounded-lg stamp-border brutal-shadow-sm font-bold uppercase tracking-wider transition-all cursor-pointer"
+            >
+              <span class="material-symbols-outlined text-[14px]">flag</span>Novo Marco
+            </button>
+          </div>
+
+          <!-- Milestone filter tabs -->
+          <div class="flex items-center gap-1 my-2.5 p-1 bg-surface-dim rounded-lg stamp-border text-center">
+            <button
+              type="button"
+              onclick={() => setMilestoneFilter('ACTIVE')}
+              class="flex-1 py-1 text-[11px] font-bold uppercase rounded-md transition-all cursor-pointer {$milestoneStore.activeFilter === 'ACTIVE' ? 'bg-forest-dark text-surface-bright brutal-shadow-sm' : 'text-on-surface hover:bg-surface-bright'}"
+            >
+              Ativos ({$milestoneStore.milestonesWithProgress.filter(m => m.milestone.status === 'ACTIVE').length})
+            </button>
+            <button
+              type="button"
+              onclick={() => setMilestoneFilter('COMPLETED')}
+              class="flex-1 py-1 text-[11px] font-bold uppercase rounded-md transition-all cursor-pointer {$milestoneStore.activeFilter === 'COMPLETED' ? 'bg-forest-dark text-surface-bright brutal-shadow-sm' : 'text-on-surface hover:bg-surface-bright'}"
+            >
+              Concluídos ({$milestoneStore.milestonesWithProgress.filter(m => m.milestone.status === 'COMPLETED').length})
+            </button>
+            <button
+              type="button"
+              onclick={() => setMilestoneFilter('ARCHIVED')}
+              class="flex-1 py-1 text-[11px] font-bold uppercase rounded-md transition-all cursor-pointer {$milestoneStore.activeFilter === 'ARCHIVED' ? 'bg-forest-dark text-surface-bright brutal-shadow-sm' : 'text-on-surface hover:bg-surface-bright'}"
+            >
+              Arquivados ({$milestoneStore.milestonesWithProgress.filter(m => m.milestone.status === 'ARCHIVED' || m.milestone.status === 'ABANDONED').length})
+            </button>
+            <button
+              type="button"
+              onclick={() => setMilestoneFilter('ALL')}
+              class="flex-1 py-1 text-[11px] font-bold uppercase rounded-md transition-all cursor-pointer {$milestoneStore.activeFilter === 'ALL' ? 'bg-forest-dark text-surface-bright brutal-shadow-sm' : 'text-on-surface hover:bg-surface-bright'}"
+            >
+              Todos ({$milestoneStore.milestonesWithProgress.length})
+            </button>
+          </div>
+
+          <!-- Milestones Cards List -->
+          <div class="space-y-3 mt-1 max-h-[500px] overflow-y-auto pr-1">
+            {#if filteredMilestones.length === 0}
+              <div class="p-6 text-center text-on-surface-variant text-xs bg-surface-container-low border border-dashed border-ink-black/30 rounded-lg">
+                Nenhum marco cadastrado neste filtro.<br />Clique em "+ Novo Marco" para registrar seu primeiro projeto!
+              </div>
+            {:else}
+              {#each filteredMilestones as item (item.milestone.id)}
+                {@const cat = $categoryStore.categories.find(c => c.id === item.milestone.categoryId)}
+                {@const isExpanded = expandedMilestoneIds.has(item.milestone.id)}
+                {@const isCompleted = item.milestone.status === 'COMPLETED'}
+                <div class="relative overflow-hidden rounded-marrow p-3.5 bg-surface-bright text-on-surface stamp-border brutal-shadow transition-all">
+                  <div class="flex items-start justify-between gap-2 mb-2">
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <!-- Status badge -->
+                      <span class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider stamp-border {item.milestone.status === 'ACTIVE' ? 'bg-forest-dark text-surface-bright' : (item.milestone.status === 'COMPLETED' ? 'bg-terracotta text-surface-bright' : 'bg-surface-container-highest text-on-surface')}">
+                        {item.milestone.status === 'ACTIVE' ? 'ATIVO' : (item.milestone.status === 'COMPLETED' ? 'CONCLUÍDO' : (item.milestone.status === 'ARCHIVED' ? 'ARQUIVADO' : 'ABANDONADO'))}
+                      </span>
+                      {#if cat}
+                        <span class="text-[10px] px-2 py-0.5 rounded-full font-medium bg-surface-container text-on-surface flex items-center gap-1">
+                          <span class="material-symbols-outlined text-[12px]">{cat.icon}</span>
+                          {cat.name}
+                        </span>
+                      {/if}
+                    </div>
+
+                    <!-- Direct actions on milestone -->
                     <div class="flex items-center gap-1">
-                      {#if isSelected}
-                        <span class="text-[10px] font-extrabold uppercase bg-terracotta text-surface-bright px-2 py-0.2 rounded-full stamp-border">
-                          ALVO ATIVO
-                        </span>
-                      {/if}
-                      {#if item.progress.isCompleted}
-                        <div class="w-6 h-6 rounded-full bg-surface-bright text-forest-dark flex items-center justify-center font-bold text-xs stamp-border">
-                          ✓
-                        </div>
-                      {:else}
-                        <span class="text-[11px] font-bold {item.progress.percentage > 0 ? 'bg-terracotta text-surface-bright' : 'bg-surface-container text-paper-border'} px-2 py-0.5 rounded-full brutal-shadow-sm">
-                          {item.progress.percentage}%
-                        </span>
-                      {/if}
+                      <button
+                        type="button"
+                        onclick={() => openNewGoalForMilestone(item.milestone.id)}
+                        class="text-[10px] font-bold px-2 py-1 bg-amber-container text-amber-gold hover:bg-amber-gold hover:text-forest-dark rounded-md stamp-border flex items-center gap-0.5 transition-all cursor-pointer"
+                        title="Adicionar Meta Vinculada"
+                      >
+                        <span class="material-symbols-outlined text-[12px]">add</span>Meta
+                      </button>
+                      <button
+                        type="button"
+                        onclick={() => openEditMilestone(item.milestone)}
+                        class="w-6 h-6 rounded flex items-center justify-center bg-surface-container hover:bg-forest-dark hover:text-amber-gold stamp-border text-forest-dark transition-all btn-press cursor-pointer"
+                        title="Editar Milestone"
+                      >
+                        <span class="material-symbols-outlined text-[13px]">edit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onclick={() => promptDeactivateMilestone(item.milestone)}
+                        class="w-6 h-6 rounded flex items-center justify-center bg-surface-container hover:bg-terracotta hover:text-white stamp-border text-forest-dark transition-all btn-press cursor-pointer"
+                        title="Desativar Milestone"
+                      >
+                        <span class="material-symbols-outlined text-[13px]">delete</span>
+                      </button>
                     </div>
                   </div>
 
+                  <!-- Title & Description -->
                   <div>
-                    <h4 class="text-[15px] font-bold leading-snug tracking-tight mb-0.5 {item.progress.isCompleted ? 'text-white' : 'text-forest-dark'}">
-                      {item.goal.title}
+                    <h4 class="text-[15px] font-bold leading-snug tracking-tight text-forest-dark mb-0.5">
+                      {item.milestone.title}
                     </h4>
-                    {#if item.goal.description}
-                      <p class="text-[11px] {item.progress.isCompleted ? 'text-primary-fixed-dim' : 'text-on-surface-variant'}">
-                        {item.goal.description}
+                    {#if item.milestone.description}
+                      <p class="text-[11px] text-on-surface-variant">
+                        {item.milestone.description}
                       </p>
                     {/if}
                   </div>
 
-                  <div class="mt-3 pt-2.5 border-t {item.progress.isCompleted ? 'border-forest-container' : 'border-paper-border-variant'} flex items-center justify-between">
-                    <div class="flex items-center gap-1.5">
-                      <span class="material-symbols-outlined text-[15px] {item.progress.isCompleted ? 'text-primary-fixed' : (item.progress.percentage > 0 ? 'text-terracotta' : 'text-paper-border')}">
-                        {item.progress.isCompleted ? 'check_circle' : (item.progress.percentage > 0 ? 'hourglass_top' : 'radio_button_unchecked')}
+                  <!-- Target date if present -->
+                  {#if item.milestone.targetDate}
+                    <div class="flex items-center gap-1 text-[10px] text-on-surface-variant font-medium mt-1.5">
+                      <span class="material-symbols-outlined text-[13px] text-terracotta">event</span>
+                      <span>Prazo Alvo: <strong class="text-forest-dark">{item.milestone.targetDate}</strong></span>
+                    </div>
+                  {/if}
+
+                  <!-- Aggregated Progress Bar -->
+                  <div class="mt-3 pt-2.5 border-t border-paper-border-variant">
+                    <div class="flex items-center justify-between text-[11px] mb-1 font-bold">
+                      <span class="text-forest-dark">
+                        {item.progress.formattedAccumulated} acumulados
                       </span>
-                      <span class="text-[11px] font-bold uppercase {item.progress.isCompleted ? 'text-surface-bright' : 'text-on-surface-variant'}">
-                        {item.progress.statusText}
+                      <span class="text-terracotta">
+                        {item.progress.completedGoalsCount} / {item.progress.totalGoalsCount} metas ({item.progress.percentage}%)
                       </span>
                     </div>
-                    <span class="text-[11px] px-2.5 py-0.5 rounded-md font-bold stamp-border {item.progress.isCompleted ? 'bg-[#002110] text-primary-fixed' : 'bg-surface-container-high text-forest-dark'}">
-                      {item.progress.formattedProgress}
-                    </span>
+                    <div class="w-full bg-surface-container-high h-2.5 rounded-full overflow-hidden stamp-border">
+                      <div class="bg-forest-dark h-full transition-all" style="width: {item.progress.percentage}%;"></div>
+                    </div>
                   </div>
+
+                  <!-- Quick Status Toggle & Expand Goals -->
+                  <div class="mt-2.5 pt-2 border-t border-dashed border-ink-black/15 flex items-center justify-between">
+                    <div class="flex items-center gap-1">
+                      {#if item.milestone.status === 'ACTIVE'}
+                        <button
+                          type="button"
+                          onclick={() => handleMilestoneStatusChange(item.milestone.id, 'COMPLETED')}
+                          class="text-[9px] font-extrabold uppercase px-2 py-0.5 rounded bg-terracotta/20 text-terracotta hover:bg-terracotta hover:text-white stamp-border transition-all cursor-pointer"
+                        >
+                          Concluir
+                        </button>
+                        <button
+                          type="button"
+                          onclick={() => handleMilestoneStatusChange(item.milestone.id, 'ARCHIVED')}
+                          class="text-[9px] font-extrabold uppercase px-2 py-0.5 rounded bg-surface-container text-on-surface hover:bg-ink-black hover:text-white stamp-border transition-all cursor-pointer"
+                        >
+                          Arquivar
+                        </button>
+                      {:else}
+                        <button
+                          type="button"
+                          onclick={() => handleMilestoneStatusChange(item.milestone.id, 'ACTIVE')}
+                          class="text-[9px] font-extrabold uppercase px-2 py-0.5 rounded bg-forest-dark text-amber-gold stamp-border hover:bg-forest-container transition-all cursor-pointer"
+                        >
+                          Reativar Marco
+                        </button>
+                      {/if}
+                    </div>
+
+                    <button
+                      type="button"
+                      onclick={() => toggleExpandMilestone(item.milestone.id)}
+                      class="text-[10px] font-bold text-forest-dark flex items-center gap-0.5 hover:text-terracotta cursor-pointer transition-colors"
+                    >
+                      <span>{item.linkedGoals.length} meta(s)</span>
+                      <span class="material-symbols-outlined text-[14px]">
+                        {isExpanded ? 'expand_less' : 'expand_more'}
+                      </span>
+                    </button>
+                  </div>
+
+                  <!-- Expanded Linked Goals Sub-list -->
+                  {#if isExpanded}
+                    <div class="mt-2.5 pt-2 border-t-2 border-ink-black/20 space-y-1.5 bg-surface-container-low p-2 rounded-lg stamp-border">
+                      {#if item.linkedGoals.length === 0}
+                        <p class="text-[11px] text-on-surface-variant text-center py-1">
+                          Nenhuma meta vinculada ainda.<br />
+                          <button
+                            type="button"
+                            onclick={() => openNewGoalForMilestone(item.milestone.id)}
+                            class="text-terracotta font-bold underline mt-0.5 inline-block cursor-pointer"
+                          >
+                            + Vincular primeira meta
+                          </button>
+                        </p>
+                      {:else}
+                        {#each item.linkedGoals as lg (lg.goal.id)}
+                          {@const isSelected = $goalStore.selectedGoalId === lg.goal.id}
+                          <div
+                            class="flex items-center justify-between p-1.5 rounded stamp-border cursor-pointer transition-all {isSelected ? 'bg-terracotta text-surface-bright font-bold' : 'bg-surface-bright text-on-surface hover:bg-surface-container'}"
+                            onclick={() => toggleGoalSelection(lg.goal.id)}
+                            role="button"
+                            tabindex="0"
+                            onkeydown={(e) => { if (e.key === 'Enter') toggleGoalSelection(lg.goal.id); }}
+                          >
+                            <div class="flex items-center gap-1.5 min-w-0">
+                              <span class="material-symbols-outlined text-[13px] {lg.progress.isCompleted ? 'text-primary-fixed' : 'text-paper-border'}">
+                                {lg.progress.isCompleted ? 'check_circle' : 'radio_button_unchecked'}
+                              </span>
+                              <span class="text-[11px] truncate">{lg.goal.title}</span>
+                            </div>
+                            <span class="text-[10px] font-bold ml-2 shrink-0">
+                              {lg.progress.formattedAccumulated}
+                            </span>
+                          </div>
+                        {/each}
+                      {/if}
+                    </div>
+                  {/if}
                 </div>
-              </div>
-            {/each}
-          {/if}
-        </div>
+              {/each}
+            {/if}
+          </div>
+        {/if}
 
         <!-- Footer summary ledger -->
         <div class="mt-4 pt-3 border-t-2 border-ink-black/20">
@@ -440,80 +857,59 @@
           <div class="grid grid-cols-2 gap-2 mb-3">
             {#each $categoryStore.categories as cat (cat.id)}
               {@const isSelected = $categoryStore.selectedCategoryId === cat.id}
-              <button
-                type="button"
-                onclick={() => categoryStore.selectCategory(cat.id)}
-                class="btn-press flex items-center justify-between p-2.5 rounded-marrow stamp-border text-left transition-transform cursor-pointer {isSelected ? 'bg-forest-dark text-surface-bright brutal-shadow -rotate-0.5 font-bold' : 'bg-surface-container text-on-surface brutal-shadow-sm hover:bg-surface-container-high'}"
-              >
-                <div class="flex items-center gap-2.5">
-                  <span class="material-symbols-outlined text-[20px] {isSelected ? 'text-amber-gold' : 'text-forest-dark'}">{cat.icon}</span>
-                  <div>
-                    <span class="text-xs font-bold tracking-tight block uppercase leading-none">{cat.name}</span>
+              <div class="relative group">
+                <button
+                  type="button"
+                  onclick={() => categoryStore.selectCategory(cat.id)}
+                  class="btn-press w-full flex items-center justify-between p-2.5 rounded-marrow stamp-border text-left transition-transform cursor-pointer {isSelected ? 'bg-forest-dark text-surface-bright brutal-shadow -rotate-0.5 font-bold' : 'bg-surface-container text-on-surface brutal-shadow-sm hover:bg-surface-container-high'}"
+                >
+                  <div class="flex items-center gap-2.5">
+                    <span class="material-symbols-outlined text-[20px] {isSelected ? 'text-amber-gold' : 'text-forest-dark'}">{cat.icon}</span>
+                    <div>
+                      <span class="text-xs font-bold tracking-tight block uppercase leading-none truncate max-w-[110px]">{cat.name}</span>
+                    </div>
                   </div>
+                  <div class="flex items-center gap-1">
+                    {#if isSelected}
+                      <span class="text-[9px] bg-terracotta text-surface-bright px-2 py-0.5 rounded-full font-bold uppercase stamp-border">ATIVO</span>
+                    {/if}
+                  </div>
+                </button>
+
+                <!-- Subtle hover actions on category card -->
+                <div class="absolute top-1.5 right-1.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity flex items-center gap-1 z-20">
+                  <button
+                    type="button"
+                    onclick={(e) => { e.stopPropagation(); openEditCategory(cat); }}
+                    class="w-5 h-5 rounded bg-surface-bright hover:bg-forest-dark hover:text-amber-gold text-forest-dark stamp-border flex items-center justify-center shadow-sm cursor-pointer"
+                    title="Editar Categoria"
+                  >
+                    <span class="material-symbols-outlined text-[12px]">edit</span>
+                  </button>
+                  {#if !cat.isDefault}
+                    <button
+                      type="button"
+                      onclick={(e) => { e.stopPropagation(); promptDeactivateCategory(cat); }}
+                      class="w-5 h-5 rounded bg-surface-bright hover:bg-terracotta hover:text-white text-forest-dark stamp-border flex items-center justify-center shadow-sm cursor-pointer"
+                      title="Desativar Categoria"
+                    >
+                      <span class="material-symbols-outlined text-[12px]">delete</span>
+                    </button>
+                  {/if}
                 </div>
-                {#if isSelected}
-                  <span class="text-[9px] bg-terracotta text-surface-bright px-2 py-0.5 rounded-full font-bold uppercase stamp-border">ATIVO</span>
-                {/if}
-              </button>
+              </div>
             {/each}
           </div>
 
           <!-- Nova Categoria button -->
           <button
             type="button"
-            onclick={() => isNewCategoryModalOpen = true}
+            onclick={openNewCategoryModal}
             class="btn-press w-full flex items-center justify-center gap-1.5 py-2 px-3 bg-surface-container-high hover:bg-surface-container-highest border border-dashed border-ink-black text-ink-black rounded-marrow text-xs font-bold uppercase transition-all brutal-shadow-sm cursor-pointer mb-3"
           >
             <span class="material-symbols-outlined text-[15px]">add</span>Nova Categoria de Trabalho
           </button>
 
-          <!-- Sub-activities compartment -->
-          <div class="p-3.5 bg-surface-container rounded-marrow stamp-border brutal-shadow-sm relative overflow-hidden">
-            <div class="flex items-center justify-between gap-1.5 mb-2.5">
-              <div class="flex items-center gap-1.5">
-                <span class="material-symbols-outlined text-[16px] text-terracotta">bookmark</span>
-                <span class="text-xs font-bold uppercase text-forest-dark tracking-wide">
-                  SUB-ATIVIDADES • [{$categoryStore.categories.find(c => c.id === $categoryStore.selectedCategoryId)?.name || 'CATEGORIA'}]
-                </span>
-              </div>
-            </div>
-
-            <!-- Subactivity chips -->
-            <div class="flex flex-wrap gap-1.5 mb-3">
-              {#each $categoryStore.subactivities as sub (sub.id)}
-                {@const isSubSelected = $categoryStore.selectedSubactivityId === sub.id}
-                <button
-                  type="button"
-                  onclick={() => categoryStore.selectSubactivity(isSubSelected ? null : sub.id)}
-                  class="btn-press text-[11px] px-3 py-1 rounded-full font-medium stamp-border transition-all flex items-center gap-1 cursor-pointer {isSubSelected ? 'bg-forest-dark text-surface-bright font-bold -rotate-0.5' : 'bg-surface-bright text-on-surface hover:bg-surface-container-high'}"
-                >
-                  {#if isSubSelected}
-                    <span class="material-symbols-outlined text-[13px] text-primary-fixed">check</span>
-                  {/if}
-                  <span>{sub.name}</span>
-                </button>
-              {/each}
-            </div>
-
-            <!-- Input inline add subactivity -->
-            <div class="flex items-center gap-2 p-1.5 bg-surface-bright rounded-xl border border-dashed border-ink-black">
-              <span class="material-symbols-outlined text-[18px] text-forest-dark ml-1">add_circle</span>
-              <input
-                type="text"
-                bind:value={newSubactivityName}
-                onkeydown={(e) => { if (e.key === 'Enter') handleAddSubactivity(); }}
-                placeholder="Nova sub-atividade (ex: Revisão Mensal)..."
-                class="flex-1 bg-transparent text-xs text-on-surface placeholder:text-paper-border outline-none px-1 py-0.5 font-medium"
-              />
-              <button
-                type="button"
-                onclick={handleAddSubactivity}
-                class="btn-press px-3 py-1 bg-forest-dark text-surface-bright text-[10px] font-bold rounded-lg uppercase tracking-wider stamp-border hover:bg-forest-container transition-all cursor-pointer"
-              >
-                + Adicionar
-              </button>
-            </div>
-          </div>
         </div>
 
         <!-- 3. OBJECTIVE / NOTE INPUT -->
@@ -677,10 +1073,42 @@
 <!-- Modals -->
 <NewGoalModal
   isOpen={isNewGoalModalOpen}
-  onClose={() => isNewGoalModalOpen = false}
+  goalToEdit={goalToEdit}
+  initialMilestoneId={initialMilestoneIdForNewGoal}
+  onClose={() => {
+    isNewGoalModalOpen = false;
+    goalToEdit = null;
+    initialMilestoneIdForNewGoal = null;
+  }}
+/>
+
+<NewMilestoneModal
+  isOpen={isNewMilestoneModalOpen}
+  milestoneToEdit={milestoneToEdit}
+  onClose={() => {
+    isNewMilestoneModalOpen = false;
+    milestoneToEdit = null;
+  }}
 />
 
 <NewCategoryModal
   isOpen={isNewCategoryModalOpen}
-  onClose={() => isNewCategoryModalOpen = false}
+  categoryToEdit={categoryToEdit}
+  onClose={() => {
+    isNewCategoryModalOpen = false;
+    categoryToEdit = null;
+  }}
+/>
+
+<ConfirmModal
+  isOpen={isConfirmModalOpen}
+  title={confirmTitle}
+  subtitle={confirmSubtitle}
+  message={confirmMessage}
+  confirmText={confirmConfirmText}
+  cancelText={confirmCancelText}
+  isAlertOnly={confirmIsAlertOnly}
+  isDestructive={confirmIsDestructive}
+  onConfirm={confirmAction}
+  onClose={() => isConfirmModalOpen = false}
 />

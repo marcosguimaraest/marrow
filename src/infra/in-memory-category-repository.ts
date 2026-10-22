@@ -1,17 +1,14 @@
 import type { ICategoryRepository } from '../domain/category-repository';
 import {
   type Category,
-  type Subactivity,
   type CreateCategoryParams,
-  type CreateSubactivityParams,
+  type UpdateCategoryParams,
   DEFAULT_CATEGORIES,
   createCategoryEntity,
-  createSubactivityEntity,
 } from '../domain/category';
 
 export class InMemoryCategoryRepository implements ICategoryRepository {
   private categories: Map<string, Category> = new Map();
-  private subactivities: Map<string, Subactivity[]> = new Map();
   private isInitialized = false;
 
   async init(): Promise<void> {
@@ -24,17 +21,10 @@ export class InMemoryCategoryRepository implements ICategoryRepository {
         icon: seed.icon,
         colorToken: seed.colorToken,
         isDefault: true,
+        isActive: true,
         createdAt: new Date().toISOString(),
       };
       this.categories.set(category.id, category);
-
-      const subs: Subactivity[] = seed.defaultSubactivities.map((subName, index) => ({
-        id: `sub_${seed.id}_${index}`,
-        categoryId: seed.id,
-        name: subName,
-        createdAt: new Date().toISOString(),
-      }));
-      this.subactivities.set(seed.id, subs);
     }
 
     this.isInitialized = true;
@@ -42,7 +32,7 @@ export class InMemoryCategoryRepository implements ICategoryRepository {
 
   async findAll(): Promise<Category[]> {
     await this.init();
-    return Array.from(this.categories.values());
+    return Array.from(this.categories.values()).filter(c => c.isActive !== false);
   }
 
   async findById(id: string): Promise<Category | null> {
@@ -54,21 +44,37 @@ export class InMemoryCategoryRepository implements ICategoryRepository {
     await this.init();
     const entity = createCategoryEntity(params);
     this.categories.set(entity.id, entity);
-    this.subactivities.set(entity.id, []);
     return entity;
   }
 
-  async findSubactivities(categoryId: string): Promise<Subactivity[]> {
+  async updateCategory(id: string, params: UpdateCategoryParams): Promise<Category> {
     await this.init();
-    return this.subactivities.get(categoryId) || [];
+    const existing = this.categories.get(id);
+    if (!existing) {
+      throw new Error(`Category not found: ${id}`);
+    }
+
+    const updated: Category = {
+      ...existing,
+      name: params.name !== undefined ? params.name.trim().toUpperCase() : existing.name,
+      icon: params.icon !== undefined ? params.icon.trim() : existing.icon,
+      colorToken: params.colorToken !== undefined ? params.colorToken : existing.colorToken,
+    };
+    this.categories.set(id, updated);
+    return updated;
   }
 
-  async createSubactivity(params: CreateSubactivityParams): Promise<Subactivity> {
+  async deactivateCategory(id: string): Promise<void> {
     await this.init();
-    const entity = createSubactivityEntity(params);
-    const existing = this.subactivities.get(params.categoryId) || [];
-    existing.push(entity);
-    this.subactivities.set(params.categoryId, existing);
-    return entity;
+    const existing = this.categories.get(id);
+    if (!existing) {
+      throw new Error(`Category not found: ${id}`);
+    }
+    if (existing.isDefault) {
+      throw new Error('Categorias padrão do sistema não podem ser desativadas');
+    }
+
+    existing.isActive = false;
+    this.categories.set(id, existing);
   }
 }

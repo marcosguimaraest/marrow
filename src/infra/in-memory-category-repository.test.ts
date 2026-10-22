@@ -9,19 +9,15 @@ describe('InMemoryCategoryRepository', () => {
     await repo.init();
   });
 
-  it('should seed default categories and subactivities on init', async () => {
+  it('should seed default categories on init', async () => {
     const categories = await repo.findAll();
     expect(categories.length).toBeGreaterThanOrEqual(4);
 
     const devCat = categories.find(c => c.name === 'CÓDIGO & DEV');
     expect(devCat).toBeDefined();
-
-    const subactivities = await repo.findSubactivities(devCat!.id);
-    expect(subactivities.length).toBeGreaterThan(0);
-    expect(subactivities.map(s => s.name)).toContain('Refatoração');
   });
 
-  it('should allow creating a new custom category and subactivity', async () => {
+  it('should allow creating a new custom category', async () => {
     const createdCat = await repo.createCategory({
       name: 'Design Gráfico',
       icon: 'brush',
@@ -29,15 +25,46 @@ describe('InMemoryCategoryRepository', () => {
 
     expect(createdCat.name).toBe('DESIGN GRÁFICO');
     expect(createdCat.icon).toBe('brush');
+  });
 
-    const createdSub = await repo.createSubactivity({
-      categoryId: createdCat.id,
-      name: 'Wireframing',
+  it('should allow updating an existing category name and icon', async () => {
+    const createdCat = await repo.createCategory({
+      name: 'Design Gráfico',
+      icon: 'brush',
     });
 
-    expect(createdSub.name).toBe('Wireframing');
-    const subs = await repo.findSubactivities(createdCat.id);
-    expect(subs).toHaveLength(1);
-    expect(subs[0].name).toBe('Wireframing');
+    const updated = await repo.updateCategory(createdCat.id, {
+      name: 'Design & Ilustração',
+      icon: 'palette',
+    });
+
+    expect(updated.name).toBe('DESIGN & ILUSTRAÇÃO');
+    expect(updated.icon).toBe('palette');
+
+    const found = await repo.findById(createdCat.id);
+    expect(found?.name).toBe('DESIGN & ILUSTRAÇÃO');
+    expect(found?.icon).toBe('palette');
+  });
+
+  it('should deactivate a custom category and exclude it from findAll', async () => {
+    const createdCat = await repo.createCategory({
+      name: 'Temporária',
+      icon: 'folder',
+    });
+
+    await repo.deactivateCategory(createdCat.id);
+
+    const all = await repo.findAll();
+    expect(all.some(c => c.id === createdCat.id)).toBe(false);
+  });
+
+  it('should prevent deactivating default system categories', async () => {
+    const categories = await repo.findAll();
+    const defaultCat = categories.find(c => c.isDefault);
+    expect(defaultCat).toBeDefined();
+
+    await expect(repo.deactivateCategory(defaultCat!.id)).rejects.toThrow(
+      'Categorias padrão do sistema não podem ser desativadas'
+    );
   });
 });

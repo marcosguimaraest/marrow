@@ -1,11 +1,23 @@
 <script lang="ts">
   import { categoryStore } from '../../stores';
+  import type { Category } from '../../domain/category';
 
   export let isOpen: boolean = false;
+  export let categoryToEdit: Category | null = null;
   export let onClose: () => void;
 
   let name: string = '';
   let selectedIcon: string = 'folder';
+
+  $: if (isOpen) {
+    if (categoryToEdit) {
+      name = categoryToEdit.name;
+      selectedIcon = categoryToEdit.icon;
+    } else {
+      name = '';
+      selectedIcon = 'folder';
+    }
+  }
 
   const iconOptions = [
     'folder',
@@ -28,10 +40,17 @@
   async function handleSave() {
     if (!name.trim()) return;
 
-    await categoryStore.createCategory({
-      name: name.trim(),
-      icon: selectedIcon,
-    });
+    if (categoryToEdit) {
+      await categoryStore.updateCategory(categoryToEdit.id, {
+        name: name.trim(),
+        icon: selectedIcon,
+      });
+    } else {
+      await categoryStore.createCategory({
+        name: name.trim(),
+        icon: selectedIcon,
+      });
+    }
 
     name = '';
     onClose();
@@ -50,13 +69,15 @@
       <!-- Header -->
       <div class="flex items-center justify-between pt-1 border-b-2 border-ink-black/15 pb-3">
         <div>
-          <h2 class="text-xl font-bold text-forest-dark tracking-tight leading-tight">NOVA CATEGORIA</h2>
+          <h2 class="text-xl font-bold text-forest-dark tracking-tight leading-tight uppercase">
+            {categoryToEdit ? 'EDITAR CATEGORIA' : 'NOVA CATEGORIA'}
+          </h2>
           <p class="text-xs text-on-surface-variant font-medium mt-0.5">Território de Trabalho Consciente</p>
         </div>
         <button
           type="button"
           onclick={onClose}
-          class="w-8 h-8 rounded-lg bg-surface-container hover:bg-surface-container-high stamp-border flex items-center justify-center text-forest-dark btn-press"
+          class="w-8 h-8 rounded-lg bg-surface-container hover:bg-surface-container-high stamp-border flex items-center justify-center text-forest-dark btn-press cursor-pointer"
           title="Fechar"
         >
           <span class="material-symbols-outlined text-[18px]">close</span>
@@ -89,7 +110,7 @@
               <button
                 type="button"
                 onclick={() => selectedIcon = icon}
-                class="btn-press p-2.5 rounded-lg stamp-border flex items-center justify-center transition-all {selectedIcon === icon ? 'bg-forest-dark text-amber-gold brutal-shadow-sm' : 'bg-surface-container text-forest-dark hover:bg-surface-container-high'}"
+                class="btn-press p-2.5 rounded-lg stamp-border flex items-center justify-center transition-all cursor-pointer {selectedIcon === icon ? 'bg-forest-dark text-amber-gold brutal-shadow-sm' : 'bg-surface-container text-forest-dark hover:bg-surface-container-high'}"
               >
                 <span class="material-symbols-outlined text-[20px]">{icon}</span>
               </button>
@@ -103,7 +124,7 @@
         <button
           type="button"
           onclick={onClose}
-          class="btn-press px-4 py-2 rounded-lg stamp-border text-xs font-bold uppercase text-on-surface-variant hover:bg-surface-container"
+          class="btn-press px-4 py-2 rounded-lg stamp-border text-xs font-bold uppercase text-on-surface-variant hover:bg-surface-container cursor-pointer"
         >
           Cancelar
         </button>
@@ -113,8 +134,10 @@
           disabled={!name.trim()}
           class="btn-press px-5 py-2 rounded-lg bg-forest-dark hover:bg-forest-container disabled:opacity-50 text-surface-bright stamp-border brutal-shadow text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
         >
-          <span class="material-symbols-outlined text-[16px] text-amber-gold">add_circle</span>
-          Criar Categoria
+          <span class="material-symbols-outlined text-[16px] text-amber-gold">
+            {categoryToEdit ? 'check_circle' : 'add_circle'}
+          </span>
+          {categoryToEdit ? 'Salvar Alterações' : 'Criar Categoria'}
         </button>
       </div>
     </div>

@@ -1,21 +1,19 @@
 import { writable, type Readable } from 'svelte/store';
 import type { ICategoryRepository } from '../domain/category-repository';
-import type { Category, Subactivity, CreateCategoryParams } from '../domain/category';
+import type { Category, CreateCategoryParams, UpdateCategoryParams } from '../domain/category';
 
 export interface CategoryStoreState {
   categories: Category[];
   selectedCategoryId: string;
-  subactivities: Subactivity[];
-  selectedSubactivityId: string | null;
   loading: boolean;
 }
 
 export interface CategoryStore extends Readable<CategoryStoreState> {
   init(): Promise<void>;
-  selectCategory(categoryId: string): Promise<void>;
-  selectSubactivity(subactivityId: string | null): void;
-  createSubactivity(name: string): Promise<Subactivity>;
+  selectCategory(categoryId: string): void;
   createCategory(params: CreateCategoryParams): Promise<Category>;
+  updateCategory(id: string, params: UpdateCategoryParams): Promise<Category>;
+  deactivateCategory(id: string): Promise<void>;
   refresh(): Promise<void>;
 }
 
@@ -23,8 +21,6 @@ export function createCategoryStore(repository: ICategoryRepository): CategorySt
   const initialState: CategoryStoreState = {
     categories: [],
     selectedCategoryId: '',
-    subactivities: [],
-    selectedSubactivityId: null,
     loading: false,
   };
 
@@ -35,73 +31,66 @@ export function createCategoryStore(repository: ICategoryRepository): CategorySt
     await repository.init();
     const categories = await repository.findAll();
     const firstCat = categories[0];
-    let subactivities: Subactivity[] = [];
-    if (firstCat) {
-      subactivities = await repository.findSubactivities(firstCat.id);
-    }
 
     set({
       categories,
       selectedCategoryId: firstCat ? firstCat.id : '',
-      subactivities,
-      selectedSubactivityId: subactivities[0] ? subactivities[0].id : null,
       loading: false,
     });
   }
 
-  async function selectCategory(categoryId: string): Promise<void> {
-    const subactivities = await repository.findSubactivities(categoryId);
+  function selectCategory(categoryId: string): void {
     update(s => ({
       ...s,
       selectedCategoryId: categoryId,
-      subactivities,
-      selectedSubactivityId: subactivities[0] ? subactivities[0].id : null,
     }));
   }
 
-  function selectSubactivity(subactivityId: string | null): void {
+  async function createCategory(params: CreateCategoryParams): Promise<Category> {
+    const newCat = await repository.createCategory(params);
+    const categories = await repository.findAll();
+
+    set({
+      categories,
+      selectedCategoryId: newCat.id,
+      loading: false,
+    });
+
+    return newCat;
+  }
+
+  async function updateCategory(id: string, params: UpdateCategoryParams): Promise<Category> {
+    const updated = await repository.updateCategory(id, params);
+    const categories = await repository.findAll();
     update(s => ({
       ...s,
-      selectedSubactivityId: subactivityId,
+      categories,
     }));
+    return updated;
   }
 
-  async function createSubactivity(name: string): Promise<Subactivity> {
+  async function deactivateCategory(id: string): Promise<void> {
+    await repository.deactivateCategory(id);
+    const categories = await repository.findAll();
     let currentCatId = '';
     update(s => {
       currentCatId = s.selectedCategoryId;
       return s;
     });
 
-    const newSub = await repository.createSubactivity({
-      categoryId: currentCatId,
-      name,
-    });
-
-    const subactivities = await repository.findSubactivities(currentCatId);
-    update(s => ({
-      ...s,
-      subactivities,
-      selectedSubactivityId: newSub.id,
-    }));
-
-    return newSub;
-  }
-
-  async function createCategory(params: CreateCategoryParams): Promise<Category> {
-    const newCat = await repository.createCategory(params);
-    const categories = await repository.findAll();
-    const subactivities = await repository.findSubactivities(newCat.id);
-
-    set({
-      categories,
-      selectedCategoryId: newCat.id,
-      subactivities,
-      selectedSubactivityId: null,
-      loading: false,
-    });
-
-    return newCat;
+    if (currentCatId === id) {
+      const nextCat = categories[0];
+      set({
+        categories,
+        selectedCategoryId: nextCat ? nextCat.id : '',
+        loading: false,
+      });
+    } else {
+      update(s => ({
+        ...s,
+        categories,
+      }));
+    }
   }
 
   async function refresh(): Promise<void> {
@@ -112,12 +101,10 @@ export function createCategoryStore(repository: ICategoryRepository): CategorySt
       return s;
     });
 
-    const subactivities = currentCatId ? await repository.findSubactivities(currentCatId) : [];
     update(s => ({
       ...s,
       categories,
       selectedCategoryId: currentCatId,
-      subactivities,
     }));
   }
 
@@ -125,9 +112,9 @@ export function createCategoryStore(repository: ICategoryRepository): CategorySt
     subscribe,
     init,
     selectCategory,
-    selectSubactivity,
-    createSubactivity,
     createCategory,
+    updateCategory,
+    deactivateCategory,
     refresh,
   };
 }

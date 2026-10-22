@@ -1,14 +1,12 @@
 import type { ICategoryRepository } from '../domain/category-repository';
 import {
   type Category,
-  type Subactivity,
   type CreateCategoryParams,
-  type CreateSubactivityParams,
+  type UpdateCategoryParams,
   DEFAULT_CATEGORIES,
   createCategoryEntity,
-  createSubactivityEntity,
 } from '../domain/category';
-import { CREATE_CATEGORIES_TABLE_SQL, CREATE_SUBACTIVITIES_TABLE_SQL } from './sqlite-schema';
+import { CREATE_CATEGORIES_TABLE_SQL } from './sqlite-schema';
 
 interface CategoryRow {
   id: string;
@@ -16,13 +14,7 @@ interface CategoryRow {
   icon: string;
   color_token: string | null;
   is_default: number;
-  created_at: string;
-}
-
-interface SubactivityRow {
-  id: string;
-  category_id: string;
-  name: string;
+  is_active?: number;
   created_at: string;
 }
 
@@ -30,7 +22,6 @@ export class SqliteCategoryRepository implements ICategoryRepository {
   private dbPromise: Promise<any> | null = null;
   private isTauri: boolean = false;
   private memoryCategories: Map<string, Category> = new Map();
-  private memorySubactivities: Map<string, Subactivity[]> = new Map();
   private isInitialized = false;
 
   constructor() {
@@ -44,12 +35,20 @@ export class SqliteCategoryRepository implements ICategoryRepository {
         const Database = (await import('@tauri-apps/plugin-sql')).default;
         const db = await Database.load('sqlite:marrow.db');
         await db.execute(CREATE_CATEGORIES_TABLE_SQL);
-        await db.execute(CREATE_SUBACTIVITIES_TABLE_SQL);
+        await this.migrateSchema(db);
         await this.seedDefaults(db);
         return db;
       })();
     }
     return this.dbPromise;
+  }
+
+  private async migrateSchema(db: any): Promise<void> {
+    const catTableInfo: Array<{ name: string }> = await db.select('PRAGMA table_info(categories)');
+    const catCols = new Set(catTableInfo.map(c => c.name));
+    if (!catCols.has('is_active')) {
+      await db.execute('ALTER TABLE categories ADD COLUMN is_active INTEGER DEFAULT 1');
+    }
   }
 
   private async seedDefaults(db: any): Promise<void> {
@@ -60,18 +59,9 @@ export class SqliteCategoryRepository implements ICategoryRepository {
       );
       if (!existing || existing.length === 0) {
         await db.execute(
-          'INSERT INTO categories (id, name, icon, color_token, is_default, created_at) VALUES ($1, $2, $3, $4, 1, $5)',
+          'INSERT INTO categories (id, name, icon, color_token, is_default, is_active, created_at) VALUES ($1, $2, $3, $4, 1, 1, $5)',
           [seed.id, seed.name, seed.icon, seed.colorToken ?? null, new Date().toISOString()]
         );
-
-        for (let i = 0; i < seed.defaultSubactivities.length; i++) {
-          const subName = seed.defaultSubactivities[i];
-          const subId = `sub_${seed.id}_${i}`;
-          await db.execute(
-            'INSERT INTO subactivities (id, category_id, name, created_at) VALUES ($1, $2, $3, $4)',
-            [subId, seed.id, subName, new Date().toISOString()]
-          );
-        }
       }
     }
   }
@@ -88,15 +78,9 @@ export class SqliteCategoryRepository implements ICategoryRepository {
           icon: seed.icon,
           colorToken: seed.colorToken,
           isDefault: true,
+          isActive: true,
           createdAt: new Date().toISOString(),
         });
-        const subs: Subactivity[] = seed.defaultSubactivities.map((subName, i) => ({
-          id: `sub_${seed.id}_${i}`,
-          categoryId: seed.id,
-          name: subName,
-          createdAt: new Date().toISOString(),
-        }));
-        this.memorySubactivities.set(seed.id, subs);
       }
     }
     this.isInitialized = true;
@@ -106,16 +90,19 @@ export class SqliteCategoryRepository implements ICategoryRepository {
     await this.init();
     const db = await this.getDb();
     if (!db) {
-      return Array.from(this.memoryCategories.values());
+      return Array.from(this.memoryCategories.values()).filter(c => c.isActive !== false);
     }
 
-    const rows: CategoryRow[] = await db.select('SELECT * FROM categories ORDER BY is_default DESC, name ASC');
+    const rows: CategoryRow[] = await db.select(
+      'SELECT * FROM categories WHERE is_active != 0 ORDER BY is_default DESC, name ASC'
+    );
     return rows.map(r => ({
       id: r.id,
       name: r.name,
       icon: r.icon,
       colorToken: r.color_token ?? undefined,
       isDefault: r.is_default === 1,
+      isActive: r.is_active !== 0,
       createdAt: r.created_at,
     }));
   }
@@ -136,6 +123,7 @@ export class SqliteCategoryRepository implements ICategoryRepository {
       icon: r.icon,
       colorToken: r.color_token ?? undefined,
       isDefault: r.is_default === 1,
+      isActive: r.is_active !== 0,
       createdAt: r.created_at,
     };
   }
@@ -146,51 +134,71 @@ export class SqliteCategoryRepository implements ICategoryRepository {
     const db = await this.getDb();
     if (!db) {
       this.memoryCategories.set(entity.id, entity);
-      this.memorySubactivities.set(entity.id, []);
       return entity;
     }
 
     await db.execute(
-      'INSERT INTO categories (id, name, icon, color_token, is_default, created_at) VALUES ($1, $2, $3, $4, 0, $5)',
+      'INSERT INTO categories (id, name, icon, color_token, is_default, is_active, created_at) VALUES ($1, $2, $3, $4, 0, 1, $5)',
       [entity.id, entity.name, entity.icon, entity.colorToken ?? null, entity.createdAt]
     );
     return entity;
   }
 
-  async findSubactivities(categoryId: string): Promise<Subactivity[]> {
+  async updateCategory(id: string, params: UpdateCategoryParams): Promise<Category> {
     await this.init();
     const db = await this.getDb();
     if (!db) {
-      return this.memorySubactivities.get(categoryId) || [];
+      const existing = this.memoryCategories.get(id);
+      if (!existing) throw new Error(`Category not found: ${id}`);
+      const updated: Category = {
+        ...existing,
+        name: params.name !== undefined ? params.name.trim().toUpperCase() : existing.name,
+        icon: params.icon !== undefined ? params.icon.trim() : existing.icon,
+        colorToken: params.colorToken !== undefined ? params.colorToken : existing.colorToken,
+      };
+      this.memoryCategories.set(id, updated);
+      return updated;
     }
 
-    const rows: SubactivityRow[] = await db.select(
-      'SELECT * FROM subactivities WHERE category_id = $1 ORDER BY created_at ASC',
-      [categoryId]
-    );
-    return rows.map(r => ({
-      id: r.id,
-      categoryId: r.category_id,
-      name: r.name,
-      createdAt: r.created_at,
-    }));
-  }
-
-  async createSubactivity(params: CreateSubactivityParams): Promise<Subactivity> {
-    await this.init();
-    const entity = createSubactivityEntity(params);
-    const db = await this.getDb();
-    if (!db) {
-      const existing = this.memorySubactivities.get(params.categoryId) || [];
-      existing.push(entity);
-      this.memorySubactivities.set(params.categoryId, existing);
-      return entity;
-    }
+    const existing = await this.findById(id);
+    if (!existing) throw new Error(`Category not found: ${id}`);
+    const name = params.name !== undefined ? params.name.trim().toUpperCase() : existing.name;
+    const icon = params.icon !== undefined ? params.icon.trim() : existing.icon;
+    const colorToken = params.colorToken !== undefined ? params.colorToken : existing.colorToken;
 
     await db.execute(
-      'INSERT INTO subactivities (id, category_id, name, created_at) VALUES ($1, $2, $3, $4)',
-      [entity.id, entity.categoryId, entity.name, entity.createdAt]
+      'UPDATE categories SET name = $1, icon = $2, color_token = $3 WHERE id = $4',
+      [name, icon, colorToken ?? null, id]
     );
-    return entity;
+
+    return {
+      ...existing,
+      name,
+      icon,
+      colorToken,
+    };
+  }
+
+  async deactivateCategory(id: string): Promise<void> {
+    await this.init();
+    const db = await this.getDb();
+    if (!db) {
+      const existing = this.memoryCategories.get(id);
+      if (!existing) throw new Error(`Category not found: ${id}`);
+      if (existing.isDefault) {
+        throw new Error('Categorias padrão do sistema não podem ser desativadas');
+      }
+      existing.isActive = false;
+      this.memoryCategories.set(id, existing);
+      return;
+    }
+
+    const existing = await this.findById(id);
+    if (!existing) throw new Error(`Category not found: ${id}`);
+    if (existing.isDefault) {
+      throw new Error('Categorias padrão do sistema não podem ser desativadas');
+    }
+
+    await db.execute('UPDATE categories SET is_active = 0 WHERE id = $1', [id]);
   }
 }

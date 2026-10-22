@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS categories (
   icon TEXT NOT NULL,
   color_token TEXT,
   is_default INTEGER DEFAULT 0,
+  is_active INTEGER DEFAULT 1,
   created_at TEXT NOT NULL
 );
 `;
@@ -35,6 +36,7 @@ CREATE TABLE IF NOT EXISTS subactivities (
   id TEXT PRIMARY KEY,
   category_id TEXT NOT NULL,
   name TEXT NOT NULL,
+  is_active INTEGER DEFAULT 1,
   created_at TEXT NOT NULL,
   FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE CASCADE
 );
@@ -52,6 +54,9 @@ CREATE TABLE IF NOT EXISTS goals (
   target_duration_sec INTEGER NOT NULL,
   date TEXT, -- YYYY-MM-DD
   cycle_id TEXT,
+  milestone_id TEXT,
+  status TEXT DEFAULT 'ACTIVE', -- 'ACTIVE', 'COMPLETED', 'ARCHIVED', 'ABANDONED'
+  is_active INTEGER DEFAULT 1,
   created_at TEXT NOT NULL,
   completed_at TEXT,
   FOREIGN KEY (category_id) REFERENCES categories(id)
@@ -60,4 +65,24 @@ CREATE TABLE IF NOT EXISTS goals (
 CREATE INDEX IF NOT EXISTS idx_goals_date ON goals (date);
 CREATE INDEX IF NOT EXISTS idx_goals_type ON goals (type);
 CREATE INDEX IF NOT EXISTS idx_goals_category_id ON goals (category_id);
+CREATE INDEX IF NOT EXISTS idx_goals_milestone_id ON goals (milestone_id);
+CREATE INDEX IF NOT EXISTS idx_goals_status ON goals (status);
+`;
+
+export const CREATE_MILESTONES_TABLE_SQL = `
+CREATE TABLE IF NOT EXISTS milestones (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  description TEXT,
+  category_id TEXT,
+  target_date TEXT, -- YYYY-MM-DD
+  status TEXT NOT NULL DEFAULT 'ACTIVE', -- 'ACTIVE', 'COMPLETED', 'ARCHIVED', 'ABANDONED'
+  is_active INTEGER DEFAULT 1,
+  created_at TEXT NOT NULL,
+  completed_at TEXT,
+  FOREIGN KEY (category_id) REFERENCES categories(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_milestones_status ON milestones (status);
+CREATE INDEX IF NOT EXISTS idx_milestones_category_id ON milestones (category_id);
 `;

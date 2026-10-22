@@ -18,25 +18,34 @@ describe('categoryStore', () => {
     const state = get(store);
     expect(state.categories.length).toBeGreaterThanOrEqual(4);
     expect(state.selectedCategoryId).toBeDefined();
-    expect(state.subactivities.length).toBeGreaterThan(0);
   });
 
-  it('should switch category and load its subactivities', async () => {
+  it('should switch selected category', () => {
     const state = get(store);
     const devCat = state.categories.find(c => c.name === 'CÓDIGO & DEV');
     expect(devCat).toBeDefined();
 
-    await store.selectCategory(devCat!.id);
+    store.selectCategory(devCat!.id);
     const updated = get(store);
     expect(updated.selectedCategoryId).toBe(devCat!.id);
-    expect(updated.subactivities.map(s => s.name)).toContain('Refatoração');
   });
 
-  it('should create a subactivity inline for the selected category', async () => {
+  it('should update an existing category and refresh store', async () => {
     const state = get(store);
-    await store.createSubactivity('Nova Tarefa Teste');
+    const firstCat = state.categories[0];
+    await store.updateCategory(firstCat.id, { name: 'NOVO NOME' });
     const updated = get(store);
-    expect(updated.subactivities.map(s => s.name)).toContain('Nova Tarefa Teste');
-    expect(updated.selectedSubactivityId).toBeDefined();
+    expect(updated.categories.find(c => c.id === firstCat.id)?.name).toBe('NOVO NOME');
+  });
+
+  it('should deactivate category and reselect first available if currently selected', async () => {
+    const custom = await store.createCategory({ name: 'Provisoria', icon: 'folder' });
+    expect(get(store).selectedCategoryId).toBe(custom.id);
+
+    await store.deactivateCategory(custom.id);
+    const updated = get(store);
+    expect(updated.categories.some(c => c.id === custom.id)).toBe(false);
+    expect(updated.selectedCategoryId).not.toBe(custom.id);
+    expect(updated.selectedCategoryId).toBe(updated.categories[0].id);
   });
 });

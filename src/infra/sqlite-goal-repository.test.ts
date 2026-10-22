@@ -50,4 +50,25 @@ describe('SqliteGoalRepository', () => {
     expect(target).toBeDefined();
     expect(target?.progress.percentage).toBe(50);
   });
+
+  it('should support updating and deactivating goals', async () => {
+    const goal = await goalRepo.createGoal({
+      title: 'Meta Inicial',
+      categoryId: 'cat_dev',
+      type: 'DAILY',
+      targetDurationSec: 1800,
+      date: '2026-10-21',
+    });
+
+    const updated = await goalRepo.updateGoal(goal.id, {
+      title: 'Meta Atualizada',
+      targetDurationSec: 3600,
+    });
+    expect(updated.title).toBe('Meta Atualizada');
+    expect(updated.targetDurationSec).toBe(3600);
+
+    await goalRepo.deactivateGoal(goal.id);
+    const all = await goalRepo.findAll();
+    expect(all.some(g => g.id === goal.id)).toBe(false);
+  });
 });
