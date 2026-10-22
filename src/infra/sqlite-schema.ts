@@ -18,3 +18,46 @@ CREATE INDEX IF NOT EXISTS idx_sessions_date ON sessions (date);
 CREATE INDEX IF NOT EXISTS idx_sessions_status ON sessions (status);
 CREATE INDEX IF NOT EXISTS idx_sessions_territory ON sessions (territory);
 `;
+
+export const CREATE_CATEGORIES_TABLE_SQL = `
+CREATE TABLE IF NOT EXISTS categories (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  icon TEXT NOT NULL,
+  color_token TEXT,
+  is_default INTEGER DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+`;
+
+export const CREATE_SUBACTIVITIES_TABLE_SQL = `
+CREATE TABLE IF NOT EXISTS subactivities (
+  id TEXT PRIMARY KEY,
+  category_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_subactivities_category_id ON subactivities (category_id);
+`;
+
+export const CREATE_GOALS_TABLE_SQL = `
+CREATE TABLE IF NOT EXISTS goals (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  description TEXT,
+  category_id TEXT NOT NULL,
+  type TEXT NOT NULL, -- 'FIXED_DAILY', 'DAILY', 'CYCLE'
+  target_duration_sec INTEGER NOT NULL,
+  date TEXT, -- YYYY-MM-DD
+  cycle_id TEXT,
+  created_at TEXT NOT NULL,
+  completed_at TEXT,
+  FOREIGN KEY (category_id) REFERENCES categories(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_goals_date ON goals (date);
+CREATE INDEX IF NOT EXISTS idx_goals_type ON goals (type);
+CREATE INDEX IF NOT EXISTS idx_goals_category_id ON goals (category_id);
+`;

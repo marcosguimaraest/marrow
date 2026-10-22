@@ -19,6 +19,9 @@ export interface Session {
   completedAt?: string;
   date: string; // YYYY-MM-DD
   notes?: string;
+  categoryId?: string;
+  subactivityId?: string;
+  goalId?: string;
 }
 
 export interface CreateSessionParams {
@@ -26,4 +29,7 @@ export interface CreateSessionParams {
   territory: LifeTerritory;
   plannedDurationSec: number;
   shieldEnabled?: boolean;
+  categoryId?: string;
+  subactivityId?: string;
+  goalId?: string;
 }

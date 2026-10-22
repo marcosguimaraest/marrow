@@ -20,10 +20,13 @@ export interface Session {
   pauseDurationSec: number; // Segundos gastos em pausa técnica
   shieldEnabled: boolean; // Flag do Escudo do Ganso
   status: SessionStatus;
-  startedAt: string; // ISO 8601
-  completedAt?: string; // ISO 8601
-  date: string; // YYYY-MM-DD (para particionamento diário rápido)
+  startedAt: string; // ISO 8601 (UTC)
+  completedAt?: string; // ISO 8601 (UTC)
+  date: string; // YYYY-MM-DD no fuso local do usuário (particionamento diário alinhado às 00:00 locais)
   notes?: string;
+  categoryId?: string; // ID da Categoria de Trabalho
+  subactivityId?: string; // ID da Sub-atividade vinculada
+  goalId?: string; // ID da Meta associada
 }
 ```
 
@@ -42,12 +45,17 @@ CREATE TABLE IF NOT EXISTS sessions (
   started_at TEXT NOT NULL,
   completed_at TEXT,
   date TEXT NOT NULL,
-  notes TEXT
+  notes TEXT,
+  category_id TEXT,
+  subactivity_id TEXT,
+  goal_id TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_sessions_date ON sessions (date);
 CREATE INDEX IF NOT EXISTS idx_sessions_status ON sessions (status);
 CREATE INDEX IF NOT EXISTS idx_sessions_territory ON sessions (territory);
+CREATE INDEX IF NOT EXISTS idx_sessions_category_id ON sessions (category_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_goal_id ON sessions (goal_id);
 ```
 
 ## 4. Regras de Negócio e Casos de Uso
@@ -56,11 +64,11 @@ CREATE INDEX IF NOT EXISTS idx_sessions_territory ON sessions (territory);
 2. **Retomar Sessão Interrompida do Mesmo Dia:**
    - Se uma sessão foi interrompida (`INTERRUPTED`), ela é listada nos *Stamps do Dia*.
    - O usuário pode reabrir e retomar a contagem dessa sessão enquanto ela pertencer ao dia atual (`date == hoje`).
-3. **Cálculo Diário:**
+3. **Cálculo Diário & Distribuição por Categoria:**
    - `totalTrackedToday = sum(actualFocusSec)` para a data corrente.
-   - `sessionsCount = count(*)` agrupado por status e território.
-
-## 5. Permissões Tauri 2 (Capabilities)
-Para que o frontend se comunique com o SQLite via `@tauri-apps/plugin-sql`, o arquivo `src-tauri/capabilities/default.json` precisa declarar explicitamente as seguintes permissões:
-- `sql:default`: Habilita leitura (`SELECT`), carregamento (`load`) e fechamento (`close`).
-- `sql:allow-execute`: Habilita escrita e execução de instruções DDL/DML (`CREATE TABLE`, `INSERT`, `UPDATE`, `DELETE`). Sem esta capacidade, comandos `db.execute(...)` falham em tempo de execução no IPC do Tauri com o erro `sql.execute not allowed`.
+   - O tempo de foco é distribuído dinamicamente entre as Categorias de Trabalho ativas hoje.
+4. **Alimentação de Metas:**
+   - Quando uma sessão é iniciada vinculada a um `goal_id`, os segundos focados são computados no progresso da meta no dia.
+5. **Fuso Horário e Particionamento por Data Local:**
+   - A data do dia corrente (`date`) utiliza estritamente o calendário do fuso horário local do sistema (`getLocalDateString`), virando o dia apenas às 00:00 locais.
+   - O repositório SQLite executa conciliação automática (`reconcileDates`) na inicialização para alinhar registros legados.

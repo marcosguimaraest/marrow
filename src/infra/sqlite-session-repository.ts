@@ -1,6 +1,7 @@
 import type { Session, LifeTerritory, SessionStatus } from '../domain/session';
 import type { ISessionRepository } from '../domain/session-repository';
 import { CREATE_SESSIONS_TABLE_SQL } from './sqlite-schema';
+import { getLocalDateString } from '../domain/date-utils';
 
 interface SqliteRow {
   id: string;
@@ -15,6 +16,9 @@ interface SqliteRow {
   completed_at: string | null;
   date: string;
   notes: string | null;
+  category_id?: string | null;
+  subactivity_id?: string | null;
+  goal_id?: string | null;
 }
 
 export class SqliteSessionRepository implements ISessionRepository {
@@ -32,13 +36,44 @@ export class SqliteSessionRepository implements ISessionRepository {
     }
     if (!this.dbPromise) {
       this.dbPromise = (async () => {
-        const Database = (await import('@tauri-apps/plugin-sql')).default;
-        const db = await Database.load('sqlite:marrow.db');
-        await db.execute(CREATE_SESSIONS_TABLE_SQL);
-        return db;
+        try {
+          const Database = (await import('@tauri-apps/plugin-sql')).default;
+          const db = await Database.load('sqlite:marrow.db');
+          await db.execute(CREATE_SESSIONS_TABLE_SQL);
+          await this.migrateSchema(db);
+          await this.reconcileDates(db);
+          return db;
+        } catch (err) {
+          this.dbPromise = null;
+          throw err;
+        }
       })();
     }
     return this.dbPromise;
+  }
+
+  private async migrateSchema(db: any): Promise<void> {
+    const tableInfo: Array<{ name: string }> = await db.select('PRAGMA table_info(sessions)');
+    const existingColumns = new Set(tableInfo.map((col) => col.name));
+
+    if (!existingColumns.has('category_id')) {
+      await db.execute('ALTER TABLE sessions ADD COLUMN category_id TEXT');
+    }
+    if (!existingColumns.has('subactivity_id')) {
+      await db.execute('ALTER TABLE sessions ADD COLUMN subactivity_id TEXT');
+    }
+    if (!existingColumns.has('goal_id')) {
+      await db.execute('ALTER TABLE sessions ADD COLUMN goal_id TEXT');
+    }
+
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_sessions_category_id ON sessions (category_id)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_sessions_goal_id ON sessions (goal_id)');
+
+    // Backfill legacy sessions
+    await db.execute("UPDATE sessions SET category_id = 'cat_dev' WHERE category_id IS NULL AND territory = 'TRABALHO_PROFUNDO'");
+    await db.execute("UPDATE sessions SET category_id = 'cat_study' WHERE category_id IS NULL AND territory = 'ESTUDO_LEITURA'");
+    await db.execute("UPDATE sessions SET category_id = 'cat_writing' WHERE category_id IS NULL AND territory = 'CRIACAO_BRUTA'");
+    await db.execute("UPDATE sessions SET category_id = 'cat_journal' WHERE category_id IS NULL AND territory = 'OFFLINE_TOTAL'");
   }
 
   async save(session: Session): Promise<void> {
@@ -52,8 +87,9 @@ export class SqliteSessionRepository implements ISessionRepository {
     await db.execute(
       `INSERT INTO sessions (
         id, mission, territory, planned_duration_sec, actual_focus_sec,
-        pause_duration_sec, shield_enabled, status, started_at, completed_at, date, notes
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+        pause_duration_sec, shield_enabled, status, started_at, completed_at, date, notes,
+        category_id, subactivity_id, goal_id
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
       [
         session.id,
         session.mission,
@@ -67,6 +103,9 @@ export class SqliteSessionRepository implements ISessionRepository {
         session.completedAt ?? null,
         session.date,
         session.notes ?? null,
+        session.categoryId ?? null,
+        session.subactivityId ?? null,
+        session.goalId ?? null,
       ]
     );
   }
@@ -118,8 +157,11 @@ export class SqliteSessionRepository implements ISessionRepository {
         shield_enabled = $6,
         status = $7,
         completed_at = $8,
-        notes = $9
-      WHERE id = $10`,
+        notes = $9,
+        category_id = $10,
+        subactivity_id = $11,
+        goal_id = $12
+      WHERE id = $13`,
       [
         session.mission,
         session.territory,
@@ -130,12 +172,64 @@ export class SqliteSessionRepository implements ISessionRepository {
         session.status,
         session.completedAt ?? null,
         session.notes ?? null,
+        session.categoryId ?? null,
+        session.subactivityId ?? null,
+        session.goalId ?? null,
         session.id,
       ]
     );
   }
 
+  /**
+   * Concilia sessões onde a data foi incorretamente salva como UTC (virando o dia às 21h em fusos como UTC-3),
+   * alinhando o campo date com o fuso local correspondente ao started_at.
+   */
+  async reconcileDates(db?: any): Promise<number> {
+    if (db) {
+      const rows: Array<{ id: string; started_at: string; date: string }> = await db.select(
+        'SELECT id, started_at, date FROM sessions'
+      );
+      let updatedCount = 0;
+      for (const row of rows) {
+        if (!row.started_at) continue;
+        const expectedLocalDate = getLocalDateString(new Date(row.started_at));
+        if (row.date !== expectedLocalDate) {
+          await db.execute('UPDATE sessions SET date = $1 WHERE id = $2', [
+            expectedLocalDate,
+            row.id,
+          ]);
+          updatedCount++;
+        }
+      }
+      return updatedCount;
+    }
+
+    let updatedCount = 0;
+    this.loadFromLocalStorage();
+    for (const [id, session] of this.memoryFallback.entries()) {
+      if (!session.startedAt) continue;
+      const expectedLocalDate = getLocalDateString(new Date(session.startedAt));
+      if (session.date !== expectedLocalDate) {
+        session.date = expectedLocalDate;
+        this.memoryFallback.set(id, { ...session });
+        updatedCount++;
+      }
+    }
+    if (updatedCount > 0) {
+      this.saveToLocalStorage();
+    }
+    return updatedCount;
+  }
+
   private mapRowToSession(row: SqliteRow): Session {
+    let categoryId = row.category_id ?? undefined;
+    if (!categoryId && row.territory) {
+      if (row.territory === 'TRABALHO_PROFUNDO') categoryId = 'cat_dev';
+      else if (row.territory === 'ESTUDO_LEITURA') categoryId = 'cat_study';
+      else if (row.territory === 'CRIACAO_BRUTA') categoryId = 'cat_writing';
+      else if (row.territory === 'OFFLINE_TOTAL') categoryId = 'cat_journal';
+    }
+
     return {
       id: row.id,
       mission: row.mission,
@@ -149,6 +243,9 @@ export class SqliteSessionRepository implements ISessionRepository {
       completedAt: row.completed_at ?? undefined,
       date: row.date,
       notes: row.notes ?? undefined,
+      categoryId,
+      subactivityId: row.subactivity_id ?? undefined,
+      goalId: row.goal_id ?? undefined,
     };
   }
 

@@ -3,6 +3,7 @@ import type { ISessionRepository } from '../domain/session-repository';
 import type { IAudioService } from '../domain/audio-service';
 import type { INotificationService } from '../domain/notification-service';
 import { TimerEngine } from '../domain/timer-engine';
+import { getLocalDateString } from '../domain/date-utils';
 
 export type PauseMode = 'defined' | 'arbitrary';
 
@@ -45,7 +46,7 @@ export class SessionService {
     this.audioService = deps.audioService;
     this.notificationService = deps.notificationService;
     this.getCurrentDate =
-      deps.getCurrentDate ?? (() => new Date().toISOString().split('T')[0]);
+      deps.getCurrentDate ?? (() => getLocalDateString());
     this.getCurrentISO = deps.getCurrentISO ?? (() => new Date().toISOString());
   }
 
@@ -98,6 +99,9 @@ export class SessionService {
       status: 'RUNNING',
       startedAt: this.getCurrentISO(),
       date: this.getCurrentDate(),
+      categoryId: params.categoryId,
+      subactivityId: params.subactivityId,
+      goalId: params.goalId,
     };
 
     await this.repository.save(session);

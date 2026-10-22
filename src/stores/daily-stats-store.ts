@@ -2,6 +2,7 @@ import { writable } from 'svelte/store';
 import type { Session } from '../domain/session';
 import type { ISessionRepository } from '../domain/session-repository';
 import { calculateDailyStats, type DailyStats } from '../domain/daily-stats';
+import { getLocalDateString } from '../domain/date-utils';
 
 export interface DailyStatsState {
   todaySessions: Session[];
@@ -11,7 +12,7 @@ export interface DailyStatsState {
 
 export function createDailyStatsStore(
   repository: ISessionRepository,
-  getCurrentDate: () => string = () => new Date().toISOString().split('T')[0]
+  getCurrentDate: () => string = () => getLocalDateString()
 ) {
   const initialState: DailyStatsState = {
     todaySessions: [],
