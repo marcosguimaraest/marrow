@@ -1,0 +1,122 @@
+<script lang="ts">
+  import { categoryStore } from '../../stores';
+
+  export let isOpen: boolean = false;
+  export let onClose: () => void;
+
+  let name: string = '';
+  let selectedIcon: string = 'folder';
+
+  const iconOptions = [
+    'folder',
+    'terminal',
+    'code',
+    'auto_stories',
+    'menu_book',
+    'history_edu',
+    'brush',
+    'palette',
+    'headphones',
+    'psychology',
+    'fitness_center',
+    'construction',
+    'biotech',
+    'science',
+    'edit_note',
+  ];
+
+  async function handleSave() {
+    if (!name.trim()) return;
+
+    await categoryStore.createCategory({
+      name: name.trim(),
+      icon: selectedIcon,
+    });
+
+    name = '';
+    onClose();
+  }
+</script>
+
+{#if isOpen}
+  <!-- Backdrop -->
+  <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink-black/60 backdrop-blur-xs select-none">
+    <div class="relative w-full max-w-md bg-surface-bright rounded-marrow stamp-border-thick brutal-shadow-lg p-6 flex flex-col gap-4 text-on-surface">
+      <!-- Washi tape clip -->
+      <div class="absolute -top-3.5 left-8 px-4 py-1 washi-tape-terracotta rotate-1 rounded-sm pointer-events-none flex items-center justify-center">
+        <span class="text-[10px] text-surface-bright font-extrabold uppercase tracking-widest">CATEGORIA</span>
+      </div>
+
+      <!-- Header -->
+      <div class="flex items-center justify-between pt-1 border-b-2 border-ink-black/15 pb-3">
+        <div>
+          <h2 class="text-xl font-bold text-forest-dark tracking-tight leading-tight">NOVA CATEGORIA</h2>
+          <p class="text-xs text-on-surface-variant font-medium mt-0.5">Território de Trabalho Consciente</p>
+        </div>
+        <button
+          type="button"
+          onclick={onClose}
+          class="w-8 h-8 rounded-lg bg-surface-container hover:bg-surface-container-high stamp-border flex items-center justify-center text-forest-dark btn-press"
+          title="Fechar"
+        >
+          <span class="material-symbols-outlined text-[18px]">close</span>
+        </button>
+      </div>
+
+      <!-- Form Content -->
+      <div class="space-y-4">
+        <!-- 1. Nome -->
+        <div>
+          <label for="cat-name-input" class="block text-xs font-bold uppercase tracking-wider text-forest-dark mb-1">
+            Nome da Categoria *
+          </label>
+          <input
+            id="cat-name-input"
+            type="text"
+            bind:value={name}
+            placeholder="Ex.: DESIGN & UI, PODCAST, PESQUISA..."
+            class="w-full bg-surface-container-low p-2.5 rounded-lg stamp-border text-sm text-ink-black placeholder:text-paper-border outline-none font-medium focus:bg-surface-bright uppercase transition-all"
+          />
+        </div>
+
+        <!-- 2. Ícone -->
+        <div>
+          <span class="block text-xs font-bold uppercase tracking-wider text-forest-dark mb-1">
+            Selecione um Ícone
+          </span>
+          <div class="grid grid-cols-5 gap-2">
+            {#each iconOptions as icon}
+              <button
+                type="button"
+                onclick={() => selectedIcon = icon}
+                class="btn-press p-2.5 rounded-lg stamp-border flex items-center justify-center transition-all {selectedIcon === icon ? 'bg-forest-dark text-amber-gold brutal-shadow-sm' : 'bg-surface-container text-forest-dark hover:bg-surface-container-high'}"
+              >
+                <span class="material-symbols-outlined text-[20px]">{icon}</span>
+              </button>
+            {/each}
+          </div>
+        </div>
+      </div>
+
+      <!-- Actions -->
+      <div class="pt-3 border-t-2 border-ink-black/15 flex items-center justify-end gap-2.5">
+        <button
+          type="button"
+          onclick={onClose}
+          class="btn-press px-4 py-2 rounded-lg stamp-border text-xs font-bold uppercase text-on-surface-variant hover:bg-surface-container"
+        >
+          Cancelar
+        </button>
+        <button
+          type="button"
+          onclick={handleSave}
+          disabled={!name.trim()}
+          class="btn-press px-5 py-2 rounded-lg bg-forest-dark hover:bg-forest-container disabled:opacity-50 text-surface-bright stamp-border brutal-shadow text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+        >
+          <span class="material-symbols-outlined text-[16px] text-amber-gold">add_circle</span>
+          Criar Categoria
+        </button>
+      </div>
+    </div>
+  </div>
+{/if}
