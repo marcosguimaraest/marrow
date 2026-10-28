@@ -16,6 +16,7 @@ export interface SessionServiceDependencies {
   repository: ISessionRepository;
   audioService: IAudioService;
   notificationService: INotificationService;
+  onSessionCompleted?: (session: Session) => void | Promise<void>;
   getCurrentDate?: () => string;
   getCurrentISO?: () => string;
 }
@@ -24,6 +25,7 @@ export class SessionService {
   private repository: ISessionRepository;
   private audioService: IAudioService;
   private notificationService: INotificationService;
+  private onSessionCompleted?: (session: Session) => void | Promise<void>;
   private getCurrentDate: () => string;
   private getCurrentISO: () => string;
 
@@ -45,6 +47,7 @@ export class SessionService {
     this.repository = deps.repository;
     this.audioService = deps.audioService;
     this.notificationService = deps.notificationService;
+    this.onSessionCompleted = deps.onSessionCompleted;
     this.getCurrentDate =
       deps.getCurrentDate ?? (() => getLocalDateString());
     this.getCurrentISO = deps.getCurrentISO ?? (() => new Date().toISOString());
@@ -263,14 +266,34 @@ export class SessionService {
   }
 
   private async handleTimerComplete(): Promise<void> {
-    this._isCompleted = true;
+    if (!this._activeSession) return;
+
+    this.clearPauseInterval();
+    this._focusTimer?.reset();
+
+    const completedSession: Session = {
+      ...this._activeSession,
+      actualFocusSec: this._activeSession.plannedDurationSec,
+      status: 'COMPLETED',
+      completedAt: this.getCurrentISO(),
+    };
+
+    await this.repository.update(completedSession);
+
     this.audioService.playTimerComplete();
 
-    if (this._activeSession) {
-      await this.notificationService.notify(
-        'Marrow - Tempo Concluído!',
-        `O seu bloco de foco em "${this._activeSession.mission}" terminou com sucesso.`
-      );
+    await this.notificationService.notify(
+      'Marrow - Bloco Concluído!',
+      `O seu bloco de foco em "${completedSession.mission}" terminou com sucesso.`
+    );
+
+    this._activeSession = null;
+    this._focusTimer = null;
+    this._isPaused = false;
+    this._isCompleted = true;
+
+    if (this.onSessionCompleted) {
+      await this.onSessionCompleted(completedSession);
     }
 
     this.notifyChange();

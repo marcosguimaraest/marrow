@@ -19,3 +19,4 @@ O domínio do **Timer** é responsável pelo controle de contagem regressiva, ge
 - **Mini Widget Overlay (Always on Top):** Janela compacta flutuante (`560x260`).
   - **Transição por Blur:** Se o Marrow está em `ACTIVE_SESSION` e o usuário clica fora para interagir com outro aplicativo no Windows, a aplicação transita automaticamente para o modo Mini Widget Always-on-top.
   - Permite pausar, retomar, interromper e selar o stamp diretamente pelo widget.
+  - **Transição por Conclusão de Bloco:** Ao expirar a contagem regressiva (`TimerEngine` em `COMPLETED`), o Marrow sela a sessão, atualiza os stores do dia e transita a janela automaticamente de volta para o Hub Inicial (`HUB`), tanto a partir da sessão expandida quanto do mini widget.

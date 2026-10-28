@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { sessionStore, windowStore, dailyStatsStore, categoryStore, goalStore } from '../stores';
+  import { sessionStore, windowStore, dailyStatsStore, categoryStore, goalStore, milestoneStore } from '../stores';
   import { formatDurationMinutesSeconds } from '../domain/daily-stats';
 
   let customPauseMin: number = 10;
@@ -23,6 +23,11 @@
   $: activeCategory = $categoryStore.categories.find(c => c.id === session?.categoryId);
   $: activeGoal = $goalStore.goalsWithProgress.find(g => g.goal.id === session?.goalId);
 
+  // Redireciona automaticamente ao Hub caso a sessão seja concluída ou não haja sessão ativa
+  $: if (!session) {
+    windowStore.toHub();
+  }
+
   function handleDefinedPause(min: number = customPauseMin) {
     sessionStore.pauseSession({ mode: 'defined', durationMin: min });
   }
@@ -39,6 +44,7 @@
     await sessionStore.sealStampEarly();
     await dailyStatsStore.refresh();
     await goalStore.refresh();
+    await milestoneStore.refresh();
     windowStore.toHub();
   }
 
@@ -50,6 +56,7 @@
     await sessionStore.interruptSession(interruptReason || 'Interrompido pelo usuário');
     await dailyStatsStore.refresh();
     await goalStore.refresh();
+    await milestoneStore.refresh();
     showInterruptModal = false;
     windowStore.toHub();
   }
@@ -171,14 +178,25 @@
       </div>
 
       {#if isPaused}
-        <button
-          type="button"
-          onclick={handleResume}
-          class="btn-press w-full py-3 bg-forest-dark hover:bg-forest-container text-surface-bright rounded-lg stamp-border-thick brutal-shadow text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
-        >
-          <span class="material-symbols-outlined text-[18px] text-amber-gold">play_arrow</span>
-          RETOMAR CONCENTRAÇÃO AGORA
-        </button>
+        <div class="flex flex-col sm:flex-row gap-2">
+          <button
+            type="button"
+            onclick={handleResume}
+            class="btn-press flex-1 py-3 bg-forest-dark hover:bg-forest-container text-surface-bright rounded-lg stamp-border-thick brutal-shadow text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <span class="material-symbols-outlined text-[18px] text-amber-gold">play_arrow</span>
+            RETOMAR CONCENTRAÇÃO AGORA
+          </button>
+          <button
+            type="button"
+            onclick={handleSealStamp}
+            class="btn-press py-3 px-4 bg-surface-bright hover:bg-surface-container-high text-forest-dark rounded-lg stamp-border brutal-shadow text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer"
+            title="Concluir o bloco e voltar ao Hub Inicial"
+          >
+            <span class="material-symbols-outlined text-[18px] text-terracotta">check_circle</span>
+            CONCLUIR BLOCO & VOLTAR AO HUB
+          </button>
+        </div>
       {:else}
         <div class="grid grid-cols-4 gap-2">
           <button

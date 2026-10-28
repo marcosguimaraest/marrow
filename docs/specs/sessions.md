@@ -66,9 +66,15 @@ CREATE INDEX IF NOT EXISTS idx_sessions_goal_id ON sessions (goal_id);
    - O usuário pode reabrir e retomar a contagem dessa sessão enquanto ela pertencer ao dia atual (`date == hoje`).
 3. **Cálculo Diário & Distribuição por Categoria:**
    - `totalTrackedToday = sum(actualFocusSec)` para a data corrente.
-   - O tempo de foco é distribuído dinamicamente entre as Categorias de Trabalho ativas hoje.
+   - O tempo de foco é distribuído dinamicamente entre as Categorias de Trabalho ativas hoje (`categoryRepository.findAll()`).
+   - Se uma categoria foi desativada hoje mas possui sessões cumpridas no dia (`focusSec > 0`), ela é mantida no ledger diário (`categoryBreakdown`) para assegurar que a soma dos tempos por categoria equivalha exatamente ao total de foco registrado.
+   - Sessões sem categoria explícita são agrupadas sob o identificador `SEM CATEGORIA`.
 4. **Alimentação de Metas:**
    - Quando uma sessão é iniciada vinculada a um `goal_id`, os segundos focados são computados no progresso da meta no dia.
 5. **Fuso Horário e Particionamento por Data Local:**
    - A data do dia corrente (`date`) utiliza estritamente o calendário do fuso horário local do sistema (`getLocalDateString`), virando o dia apenas às 00:00 locais.
    - O repositório SQLite executa conciliação automática (`reconcileDates`) na inicialização para alinhar registros legados.
+6. **Conclusão de Bloco & Retorno ao Hub Inicial:**
+   - Ao esgotar o tempo planejado (`plannedDurationSec`), a sessão é automaticamente persistida como `COMPLETED` com `actualFocusSec = plannedDurationSec`.
+   - O aplicativo toca o feedback sonoro de conclusão, emite notificação nativa Windows Toast, recalcula as estatísticas diárias e metas, e transita a janela automaticamente de volta ao Hub Inicial (`HUB`).
+   - Durante a pausa técnica, o usuário conta com ação direta para selar o bloco e retornar ao Hub sem necessidade de retomar o foco.

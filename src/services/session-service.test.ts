@@ -8,6 +8,7 @@ describe('SessionService (TDD)', () => {
   let repository: InMemorySessionRepository;
   let audioService: IAudioService;
   let notificationService: INotificationService;
+  let onSessionCompleted: ReturnType<typeof vi.fn>;
   let sessionService: SessionService;
 
   beforeEach(() => {
@@ -21,11 +22,13 @@ describe('SessionService (TDD)', () => {
     notificationService = {
       notify: vi.fn().mockResolvedValue(undefined),
     };
+    onSessionCompleted = vi.fn().mockResolvedValue(undefined);
 
     sessionService = new SessionService({
       repository,
       audioService,
       notificationService,
+      onSessionCompleted,
       getCurrentDate: () => '2026-10-20',
       getCurrentISO: () => '2026-10-20T14:15:00.000Z',
     });
@@ -145,21 +148,34 @@ describe('SessionService (TDD)', () => {
     ).rejects.toThrow('Apenas sessões do dia atual podem ser retomadas');
   });
 
-  it('should notify Windows and play chime when timer completes naturally', async () => {
-    await sessionService.startSession({
+  it('should notify Windows, play chime, persist COMPLETED in repository, and trigger onSessionCompleted when timer completes naturally', async () => {
+    const session = await sessionService.startSession({
       mission: 'Revisão rápida',
       territory: 'OFFLINE_TOTAL',
       plannedDurationSec: 5,
     });
 
-    vi.advanceTimersByTime(5000);
+    await vi.advanceTimersByTimeAsync(5000);
 
     expect(notificationService.notify).toHaveBeenCalledWith(
-      'Marrow - Tempo Concluído!',
+      'Marrow - Bloco Concluído!',
       'O seu bloco de foco em "Revisão rápida" terminou com sucesso.'
     );
     expect(audioService.playTimerComplete).toHaveBeenCalledTimes(1);
     expect(sessionService.isCompleted).toBe(true);
+    expect(sessionService.activeSession).toBeNull();
+
+    const saved = await repository.findById(session.id);
+    expect(saved?.status).toBe('COMPLETED');
+    expect(saved?.actualFocusSec).toBe(5);
+    expect(saved?.completedAt).toBe('2026-10-20T14:15:00.000Z');
+
+    expect(onSessionCompleted).toHaveBeenCalledTimes(1);
+    expect(onSessionCompleted).toHaveBeenCalledWith(expect.objectContaining({
+      id: session.id,
+      status: 'COMPLETED',
+      actualFocusSec: 5,
+    }));
   });
 
   it('should use local date by default even when local time is past 21:00', async () => {
