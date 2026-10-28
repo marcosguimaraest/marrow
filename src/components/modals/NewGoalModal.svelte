@@ -14,8 +14,12 @@
   let selectedType: GoalType = 'FIXED_DAILY';
   let targetMinutes: number = 45;
   let selectedMilestoneId: string | null = null;
+  let isSubmitting: boolean = false;
+  let errorMessage: string | null = null;
 
   $: if (isOpen) {
+    errorMessage = null;
+    isSubmitting = false;
     if (goalToEdit) {
       title = goalToEdit.title;
       description = goalToEdit.description || '';
@@ -46,36 +50,46 @@
   const durationPresets = [30, 45, 60, 90, 120];
 
   async function handleSave() {
-    if (!title.trim()) return;
+    if (!title.trim() || isSubmitting) return;
 
-    if (goalToEdit) {
-      await goalStore.updateGoal(goalToEdit.id, {
-        title: title.trim(),
-        description: description.trim() || undefined,
-        categoryId: selectedCategoryId,
-        type: selectedType,
-        targetDurationSec: targetMinutes * 60,
-        date: selectedType === 'DAILY' ? (goalToEdit.date || getLocalDateString()) : undefined,
-        cycleId: selectedType === 'CYCLE' ? (goalToEdit.cycleId || 'cycle_08') : undefined,
-        milestoneId: selectedMilestoneId || undefined,
-      });
-    } else {
-      await goalStore.createGoal({
-        title: title.trim(),
-        description: description.trim() || undefined,
-        categoryId: selectedCategoryId,
-        type: selectedType,
-        targetDurationSec: targetMinutes * 60,
-        date: selectedType === 'DAILY' ? getLocalDateString() : undefined,
-        cycleId: selectedType === 'CYCLE' ? 'cycle_08' : undefined,
-        milestoneId: selectedMilestoneId || undefined,
-      });
+    isSubmitting = true;
+    errorMessage = null;
+
+    try {
+      if (goalToEdit) {
+        await goalStore.updateGoal(goalToEdit.id, {
+          title: title.trim(),
+          description: description.trim() || undefined,
+          categoryId: selectedCategoryId,
+          type: selectedType,
+          targetDurationSec: targetMinutes * 60,
+          date: selectedType === 'DAILY' ? (goalToEdit.date || getLocalDateString()) : undefined,
+          cycleId: selectedType === 'CYCLE' ? (goalToEdit.cycleId || 'cycle_08') : undefined,
+          milestoneId: selectedMilestoneId || undefined,
+        });
+      } else {
+        await goalStore.createGoal({
+          title: title.trim(),
+          description: description.trim() || undefined,
+          categoryId: selectedCategoryId,
+          type: selectedType,
+          targetDurationSec: targetMinutes * 60,
+          date: selectedType === 'DAILY' ? getLocalDateString() : undefined,
+          cycleId: selectedType === 'CYCLE' ? 'cycle_08' : undefined,
+          milestoneId: selectedMilestoneId || undefined,
+        });
+      }
+
+      await milestoneStore.refresh();
+      title = '';
+      description = '';
+      onClose();
+    } catch (err) {
+      console.error('Falha ao salvar meta:', err);
+      errorMessage = 'Não foi possível salvar a meta. Tente novamente.';
+    } finally {
+      isSubmitting = false;
     }
-
-    await milestoneStore.refresh();
-    title = '';
-    description = '';
-    onClose();
   }
 </script>
 
@@ -251,23 +265,32 @@
         </div>
       </div>
 
+      {#if errorMessage}
+        <div class="px-3 py-2 rounded-lg bg-terracotta/15 border border-terracotta text-terracotta text-xs font-semibold">
+          {errorMessage}
+        </div>
+      {/if}
+
       <!-- Actions -->
       <div class="pt-3 border-t-2 border-ink-black/15 flex items-center justify-end gap-2.5">
         <button
           type="button"
           onclick={onClose}
-          class="btn-press px-4 py-2 rounded-lg stamp-border text-xs font-bold uppercase text-on-surface-variant hover:bg-surface-container cursor-pointer"
+          disabled={isSubmitting}
+          class="btn-press px-4 py-2 rounded-lg stamp-border text-xs font-bold uppercase text-on-surface-variant hover:bg-surface-container disabled:opacity-50 cursor-pointer"
         >
           Cancelar
         </button>
         <button
           type="button"
           onclick={handleSave}
-          disabled={!title.trim()}
+          disabled={!title.trim() || isSubmitting}
           class="btn-press px-5 py-2 rounded-lg bg-forest-dark hover:bg-forest-container disabled:opacity-50 text-surface-bright stamp-border brutal-shadow text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
         >
-          <span class="material-symbols-outlined text-[16px] text-amber-gold">check_circle</span>
-          {goalToEdit ? 'Salvar Alterações' : 'Salvar Meta'}
+          <span class="material-symbols-outlined text-[16px] text-amber-gold">
+            {isSubmitting ? 'hourglass_top' : 'check_circle'}
+          </span>
+          {isSubmitting ? 'Salvando...' : (goalToEdit ? 'Salvar Alterações' : 'Salvar Meta')}
         </button>
       </div>
     </div>

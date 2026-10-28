@@ -59,6 +59,9 @@ CREATE INDEX IF NOT EXISTS idx_milestones_status ON milestones (status);
 CREATE INDEX IF NOT EXISTS idx_milestones_category_id ON milestones (category_id);
 ```
 
+> [!NOTE]
+> Os índices em `status` e `category_id` são criados em tempo de inicialização dentro de `migrateSchema` após a verificação de sanidade das colunas.
+
 ## 4. Regras de Negócio e Ciclo de Vida em Cascata
 1. **Atribuição Indireta por Sessão:** Sessões de foco continuam associadas a metas (`goal_id`). O tempo de foco acumulado nas metas vinculadas flui automaticamente para o progresso do Milestone correspondente (`Sessão -> Meta -> Milestone`).
 2. **Independência de Metas:** Dentro de um Milestone `ACTIVE`, metas individuais podem ser cumpridas de forma autônoma sem finalizar o Milestone pai.

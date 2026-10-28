@@ -71,4 +71,22 @@ describe('SqliteGoalRepository', () => {
     const all = await goalRepo.findAll();
     expect(all.some(g => g.id === goal.id)).toBe(false);
   });
+
+  it('should find goals by milestoneId and update status by milestoneId', async () => {
+    const goal = await goalRepo.createGoal({
+      title: 'Meta do Marco',
+      categoryId: 'cat_dev',
+      type: 'DAILY',
+      targetDurationSec: 1800,
+      milestoneId: 'ms_test_123',
+    });
+
+    const linked = await goalRepo.findByMilestoneId('ms_test_123');
+    expect(linked.length).toBe(1);
+    expect(linked[0].id).toBe(goal.id);
+
+    await goalRepo.updateStatusByMilestoneId('ms_test_123', 'COMPLETED');
+    const updated = await goalRepo.findById(goal.id);
+    expect(updated?.status).toBe('COMPLETED');
+  });
 });

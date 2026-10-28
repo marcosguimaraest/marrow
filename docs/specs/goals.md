@@ -76,9 +76,13 @@ CREATE TABLE IF NOT EXISTS goals (
 CREATE INDEX IF NOT EXISTS idx_goals_date ON goals (date);
 CREATE INDEX IF NOT EXISTS idx_goals_type ON goals (type);
 CREATE INDEX IF NOT EXISTS idx_goals_category_id ON goals (category_id);
+-- Índices para colunas migradas (criados com segurança em migrateSchema):
 CREATE INDEX IF NOT EXISTS idx_goals_milestone_id ON goals (milestone_id);
 CREATE INDEX IF NOT EXISTS idx_goals_status ON goals (status);
 ```
+
+> [!NOTE]
+> Para compatibilidade retroativa com bancos pré-existentes, os índices em colunas migradas (`milestone_id`, `status`) são criados exclusivamente após a confirmação/adição das respectivas colunas via `ALTER TABLE` no método `migrateSchema` do repositório SQLite.
 
 ## 4. Regras de Negócio e Cálculo de Progresso
 - **Atribuição Estrita por Sessão:** Uma meta acumula tempo quando uma sessão é disparada apontando para seu `goal_id`.

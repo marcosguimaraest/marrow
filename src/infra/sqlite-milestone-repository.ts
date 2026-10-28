@@ -43,11 +43,16 @@ export class SqliteMilestoneRepository implements IMilestoneRepository {
     if (!this.isTauri) return null;
     if (!this.dbPromise) {
       this.dbPromise = (async () => {
-        const Database = (await import('@tauri-apps/plugin-sql')).default;
-        const db = await Database.load('sqlite:marrow.db');
-        await db.execute(CREATE_MILESTONES_TABLE_SQL);
-        await this.migrateSchema(db);
-        return db;
+        try {
+          const Database = (await import('@tauri-apps/plugin-sql')).default;
+          const db = await Database.load('sqlite:marrow.db');
+          await db.execute(CREATE_MILESTONES_TABLE_SQL);
+          await this.migrateSchema(db);
+          return db;
+        } catch (err) {
+          this.dbPromise = null;
+          throw err;
+        }
       })();
     }
     return this.dbPromise;
@@ -62,6 +67,8 @@ export class SqliteMilestoneRepository implements IMilestoneRepository {
     if (!cols.has('status')) {
       await db.execute("ALTER TABLE milestones ADD COLUMN status TEXT DEFAULT 'ACTIVE'");
     }
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_milestones_status ON milestones (status)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_milestones_category_id ON milestones (category_id)');
   }
 
   async init(): Promise<void> {

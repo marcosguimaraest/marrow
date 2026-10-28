@@ -32,12 +32,17 @@ export class SqliteCategoryRepository implements ICategoryRepository {
     if (!this.isTauri) return null;
     if (!this.dbPromise) {
       this.dbPromise = (async () => {
-        const Database = (await import('@tauri-apps/plugin-sql')).default;
-        const db = await Database.load('sqlite:marrow.db');
-        await db.execute(CREATE_CATEGORIES_TABLE_SQL);
-        await this.migrateSchema(db);
-        await this.seedDefaults(db);
-        return db;
+        try {
+          const Database = (await import('@tauri-apps/plugin-sql')).default;
+          const db = await Database.load('sqlite:marrow.db');
+          await db.execute(CREATE_CATEGORIES_TABLE_SQL);
+          await this.migrateSchema(db);
+          await this.seedDefaults(db);
+          return db;
+        } catch (err) {
+          this.dbPromise = null;
+          throw err;
+        }
       })();
     }
     return this.dbPromise;

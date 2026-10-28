@@ -11,8 +11,12 @@
   let selectedCategoryId: string | null = null;
   let targetDate: string = '';
   let selectedStatus: MilestoneStatus = 'ACTIVE';
+  let isSubmitting: boolean = false;
+  let errorMessage: string | null = null;
 
   $: if (isOpen) {
+    errorMessage = null;
+    isSubmitting = false;
     if (milestoneToEdit) {
       title = milestoneToEdit.title;
       description = milestoneToEdit.description || '';
@@ -29,33 +33,43 @@
   }
 
   async function handleSave() {
-    if (!title.trim()) return;
+    if (!title.trim() || isSubmitting) return;
 
-    if (milestoneToEdit) {
-      await milestoneStore.updateMilestone(milestoneToEdit.id, {
-        title: title.trim(),
-        description: description.trim() || undefined,
-        categoryId: selectedCategoryId || undefined,
-        targetDate: targetDate.trim() || undefined,
-        status: selectedStatus,
-      });
+    isSubmitting = true;
+    errorMessage = null;
 
-      if (selectedStatus !== milestoneToEdit.status) {
-        await milestoneStore.updateStatus(milestoneToEdit.id, selectedStatus);
+    try {
+      if (milestoneToEdit) {
+        await milestoneStore.updateMilestone(milestoneToEdit.id, {
+          title: title.trim(),
+          description: description.trim() || undefined,
+          categoryId: selectedCategoryId || undefined,
+          targetDate: targetDate.trim() || undefined,
+          status: selectedStatus,
+        });
+
+        if (selectedStatus !== milestoneToEdit.status) {
+          await milestoneStore.updateStatus(milestoneToEdit.id, selectedStatus);
+        }
+      } else {
+        await milestoneStore.createMilestone({
+          title: title.trim(),
+          description: description.trim() || undefined,
+          categoryId: selectedCategoryId || undefined,
+          targetDate: targetDate.trim() || undefined,
+        });
       }
-    } else {
-      await milestoneStore.createMilestone({
-        title: title.trim(),
-        description: description.trim() || undefined,
-        categoryId: selectedCategoryId || undefined,
-        targetDate: targetDate.trim() || undefined,
-      });
-    }
 
-    title = '';
-    description = '';
-    targetDate = '';
-    onClose();
+      title = '';
+      description = '';
+      targetDate = '';
+      onClose();
+    } catch (err) {
+      console.error('Falha ao salvar milestone:', err);
+      errorMessage = 'Não foi possível salvar o marco. Tente novamente.';
+    } finally {
+      isSubmitting = false;
+    }
   }
 </script>
 
@@ -200,23 +214,32 @@
         {/if}
       </div>
 
+      {#if errorMessage}
+        <div class="px-3 py-2 rounded-lg bg-terracotta/15 border border-terracotta text-terracotta text-xs font-semibold">
+          {errorMessage}
+        </div>
+      {/if}
+
       <!-- Actions -->
       <div class="pt-3 border-t-2 border-ink-black/15 flex items-center justify-end gap-2.5">
         <button
           type="button"
           onclick={onClose}
-          class="btn-press px-4 py-2 rounded-lg stamp-border text-xs font-bold uppercase text-on-surface-variant hover:bg-surface-container cursor-pointer"
+          disabled={isSubmitting}
+          class="btn-press px-4 py-2 rounded-lg stamp-border text-xs font-bold uppercase text-on-surface-variant hover:bg-surface-container disabled:opacity-50 cursor-pointer"
         >
           Cancelar
         </button>
         <button
           type="button"
           onclick={handleSave}
-          disabled={!title.trim()}
+          disabled={!title.trim() || isSubmitting}
           class="btn-press px-5 py-2 rounded-lg bg-forest-dark hover:bg-forest-container disabled:opacity-50 text-surface-bright stamp-border brutal-shadow text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
         >
-          <span class="material-symbols-outlined text-[16px] text-amber-gold">check_circle</span>
-          {milestoneToEdit ? 'Salvar Alterações' : 'Salvar Milestone'}
+          <span class="material-symbols-outlined text-[16px] text-amber-gold">
+            {isSubmitting ? 'hourglass_top' : 'check_circle'}
+          </span>
+          {isSubmitting ? 'Salvando...' : (milestoneToEdit ? 'Salvar Alterações' : 'Salvar Milestone')}
         </button>
       </div>
     </div>

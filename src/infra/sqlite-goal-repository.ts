@@ -42,12 +42,17 @@ export class SqliteGoalRepository implements IGoalRepository {
     if (!this.isTauri) return null;
     if (!this.dbPromise) {
       this.dbPromise = (async () => {
-        const Database = (await import('@tauri-apps/plugin-sql')).default;
-        const db = await Database.load('sqlite:marrow.db');
-        await db.execute(CREATE_GOALS_TABLE_SQL);
-        await this.migrateSchema(db);
-        await this.seedDefaults(db);
-        return db;
+        try {
+          const Database = (await import('@tauri-apps/plugin-sql')).default;
+          const db = await Database.load('sqlite:marrow.db');
+          await db.execute(CREATE_GOALS_TABLE_SQL);
+          await this.migrateSchema(db);
+          await this.seedDefaults(db);
+          return db;
+        } catch (err) {
+          this.dbPromise = null;
+          throw err;
+        }
       })();
     }
     return this.dbPromise;
@@ -61,12 +66,12 @@ export class SqliteGoalRepository implements IGoalRepository {
     }
     if (!cols.has('milestone_id')) {
       await db.execute('ALTER TABLE goals ADD COLUMN milestone_id TEXT');
-      await db.execute('CREATE INDEX IF NOT EXISTS idx_goals_milestone_id ON goals (milestone_id)');
     }
     if (!cols.has('status')) {
       await db.execute("ALTER TABLE goals ADD COLUMN status TEXT DEFAULT 'ACTIVE'");
-      await db.execute('CREATE INDEX IF NOT EXISTS idx_goals_status ON goals (status)');
     }
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_goals_milestone_id ON goals (milestone_id)');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_goals_status ON goals (status)');
   }
 
   private async seedDefaults(db: any): Promise<void> {

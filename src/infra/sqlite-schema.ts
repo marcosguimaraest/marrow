@@ -65,8 +65,6 @@ CREATE TABLE IF NOT EXISTS goals (
 CREATE INDEX IF NOT EXISTS idx_goals_date ON goals (date);
 CREATE INDEX IF NOT EXISTS idx_goals_type ON goals (type);
 CREATE INDEX IF NOT EXISTS idx_goals_category_id ON goals (category_id);
-CREATE INDEX IF NOT EXISTS idx_goals_milestone_id ON goals (milestone_id);
-CREATE INDEX IF NOT EXISTS idx_goals_status ON goals (status);
 `;
 
 export const CREATE_MILESTONES_TABLE_SQL = `
@@ -82,7 +80,4 @@ CREATE TABLE IF NOT EXISTS milestones (
   completed_at TEXT,
   FOREIGN KEY (category_id) REFERENCES categories(id)
 );
-
-CREATE INDEX IF NOT EXISTS idx_milestones_status ON milestones (status);
-CREATE INDEX IF NOT EXISTS idx_milestones_category_id ON milestones (category_id);
 `;
