@@ -1,5 +1,5 @@
 import type { Session } from './session';
-import { DEFAULT_CATEGORIES } from './category';
+import { DEFAULT_CATEGORIES, type Category } from './category';
 
 export interface CategoryBreakdownItem {
   categoryId: string;
@@ -33,7 +33,21 @@ export function formatDurationMinutesSeconds(totalSec: number): string {
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
-export function calculateDailyStats(sessions: Session[], dailyEnergyBudgetSec: number = 21600): DailyStats {
+export function calculateDailyStats(
+  sessions: Session[],
+  categoriesOrBudget?: Category[] | number,
+  dailyEnergyBudgetSec: number = 21600
+): DailyStats {
+  let categories: Category[] | undefined;
+  let budget = dailyEnergyBudgetSec;
+
+  if (typeof categoriesOrBudget === 'number') {
+    budget = categoriesOrBudget;
+    categories = undefined;
+  } else if (Array.isArray(categoriesOrBudget)) {
+    categories = categoriesOrBudget;
+  }
+
   let totalFocusSec = 0;
   let completedBlocksCount = 0;
   let interruptedBlocksCount = 0;
@@ -47,23 +61,63 @@ export function calculateDailyStats(sessions: Session[], dailyEnergyBudgetSec: n
       interruptedBlocksCount += 1;
     }
 
-    const catId = session.categoryId || 'cat_dev';
+    const catId = session.categoryId ? session.categoryId : 'uncategorized';
     categoryMap.set(catId, (categoryMap.get(catId) || 0) + session.actualFocusSec);
   }
 
-  const categoryBreakdown: CategoryBreakdownItem[] = DEFAULT_CATEGORIES.map(def => {
-    const focusSec = categoryMap.get(def.id) || 0;
+  type CategoryDescriptor = { id: string; name: string; icon: string };
+  const descriptorsMap: Map<string, CategoryDescriptor> = new Map();
+
+  if (categories && Array.isArray(categories)) {
+    for (const cat of categories) {
+      descriptorsMap.set(cat.id, {
+        id: cat.id,
+        name: cat.name,
+        icon: cat.icon,
+      });
+    }
+  } else {
+    for (const def of DEFAULT_CATEGORIES) {
+      descriptorsMap.set(def.id, {
+        id: def.id,
+        name: def.name,
+        icon: def.icon,
+      });
+    }
+  }
+
+  // Include any category that has focus time recorded today even if not in the base list
+  for (const [catId, focusSec] of categoryMap.entries()) {
+    if (focusSec > 0 && !descriptorsMap.has(catId)) {
+      if (catId === 'uncategorized') {
+        descriptorsMap.set(catId, {
+          id: 'uncategorized',
+          name: 'SEM CATEGORIA',
+          icon: 'help_outline',
+        });
+      } else {
+        descriptorsMap.set(catId, {
+          id: catId,
+          name: 'OUTROS',
+          icon: 'folder_open',
+        });
+      }
+    }
+  }
+
+  const categoryBreakdown: CategoryBreakdownItem[] = Array.from(descriptorsMap.values()).map(desc => {
+    const focusSec = categoryMap.get(desc.id) || 0;
     return {
-      categoryId: def.id,
-      categoryName: def.name,
-      icon: def.icon,
+      categoryId: desc.id,
+      categoryName: desc.name,
+      icon: desc.icon,
       focusSec,
       formattedTime: formatDurationHoursMinutes(focusSec),
     };
   });
 
-  const remainingEnergySec = Math.max(0, dailyEnergyBudgetSec - totalFocusSec);
-  const dailyTargetPercentage = Math.min(100, Math.round((totalFocusSec / Math.max(1, dailyEnergyBudgetSec)) * 100));
+  const remainingEnergySec = Math.max(0, budget - totalFocusSec);
+  const dailyTargetPercentage = Math.min(100, Math.round((totalFocusSec / Math.max(1, budget)) * 100));
 
   return {
     totalFocusSec,

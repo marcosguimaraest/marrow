@@ -48,4 +48,22 @@ describe('categoryStore', () => {
     expect(updated.selectedCategoryId).not.toBe(custom.id);
     expect(updated.selectedCategoryId).toBe(updated.categories[0].id);
   });
+
+  it('should invoke onCategoryChanged callback on createCategory, updateCategory, and deactivateCategory', async () => {
+    let callCount = 0;
+    const testStore = createCategoryStore(repo, async () => {
+      callCount += 1;
+    });
+    await testStore.init();
+    expect(callCount).toBe(0);
+
+    const created = await testStore.createCategory({ name: 'Nova', icon: 'folder' });
+    expect(callCount).toBe(1);
+
+    await testStore.updateCategory(created.id, { name: 'Atualizada' });
+    expect(callCount).toBe(2);
+
+    await testStore.deactivateCategory(created.id);
+    expect(callCount).toBe(3);
+  });
 });

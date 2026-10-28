@@ -17,7 +17,10 @@ export interface CategoryStore extends Readable<CategoryStoreState> {
   refresh(): Promise<void>;
 }
 
-export function createCategoryStore(repository: ICategoryRepository): CategoryStore {
+export function createCategoryStore(
+  repository: ICategoryRepository,
+  onCategoryChanged?: () => Promise<void> | void
+): CategoryStore {
   const initialState: CategoryStoreState = {
     categories: [],
     selectedCategoryId: '',
@@ -25,6 +28,12 @@ export function createCategoryStore(repository: ICategoryRepository): CategorySt
   };
 
   const { subscribe, set, update } = writable<CategoryStoreState>(initialState);
+
+  async function notifyChanged(): Promise<void> {
+    if (onCategoryChanged) {
+      await onCategoryChanged();
+    }
+  }
 
   async function init(): Promise<void> {
     update(s => ({ ...s, loading: true }));
@@ -56,6 +65,7 @@ export function createCategoryStore(repository: ICategoryRepository): CategorySt
       loading: false,
     });
 
+    await notifyChanged();
     return newCat;
   }
 
@@ -66,6 +76,7 @@ export function createCategoryStore(repository: ICategoryRepository): CategorySt
       ...s,
       categories,
     }));
+    await notifyChanged();
     return updated;
   }
 
@@ -91,6 +102,7 @@ export function createCategoryStore(repository: ICategoryRepository): CategorySt
         categories,
       }));
     }
+    await notifyChanged();
   }
 
   async function refresh(): Promise<void> {
