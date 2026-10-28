@@ -12,6 +12,7 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "Marrow",
         "width": 1200,
         "height": 800,
@@ -20,6 +21,25 @@
         "resizable": true,
         "decorations": true,
         "center": true
+      },
+      {
+        "label": "widget",
+        "title": "Marrow Overlay",
+        "url": "index.html?view=widget",
+        "width": 420,
+        "height": 380,
+        "minWidth": 380,
+        "minHeight": 340,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "focus": false,
+        "shadow": true,
+        "transparent": true
       }
     ],
     "security": {

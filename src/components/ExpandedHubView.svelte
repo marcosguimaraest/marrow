@@ -220,12 +220,12 @@
       goalId: $goalStore.selectedGoalId ?? undefined,
     });
 
-    windowStore.toActiveSession();
+    await windowStore.toWidget();
   }
 
   async function handleResumeInterrupted(sessionId: string) {
     await sessionStore.resumeInterruptedSession(sessionId);
-    windowStore.toActiveSession();
+    await windowStore.toWidget();
   }
 
   const todayFormatted = new Intl.DateTimeFormat('pt-BR', {

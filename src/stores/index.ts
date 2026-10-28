@@ -5,8 +5,9 @@ import { SqliteMilestoneRepository } from '../infra/sqlite-milestone-repository'
 import { WebAudioService } from '../infra/web-audio-service';
 import { TauriNotificationAdapter } from '../infra/tauri-notification-adapter';
 import { TauriWindowManager } from '../infra/tauri-window-adapter';
+import { TauriCrossWindowBridge } from '../infra/cross-window-bridge';
 import { SessionService } from '../services/session-service';
-import { createSessionStore } from './session-store';
+import { createSessionStore, createWidgetSessionStore } from './session-store';
 import { createWindowStore } from './window-store';
 import { createDailyStatsStore } from './daily-stats-store';
 import { createCategoryStore } from './category-store';
@@ -21,17 +22,32 @@ export const milestoneRepository = new SqliteMilestoneRepository(goalRepository,
 export const audioService = new WebAudioService();
 export const notificationService = new TauriNotificationAdapter();
 export const windowManager = new TauriWindowManager();
+export const crossWindowBridge = new TauriCrossWindowBridge();
+export const windowStore = createWindowStore(windowManager);
+
+const handleSessionEnd = async () => {
+  await dailyStatsStore.refresh();
+  await goalStore.refresh();
+  await milestoneStore.refresh();
+  await windowStore.toHub();
+};
 
 export const sessionService = new SessionService({
   repository: sessionRepository,
   audioService,
   notificationService,
+  onSessionCompleted: handleSessionEnd,
 });
 
-export const sessionStore = createSessionStore(sessionService);
-export const windowStore = createWindowStore(windowManager);
-export const dailyStatsStore = createDailyStatsStore(sessionRepository);
-export const categoryStore = createCategoryStore(categoryRepository);
+export const sessionStore = createSessionStore(sessionService, crossWindowBridge, handleSessionEnd);
+export const widgetSessionStore = createWidgetSessionStore(crossWindowBridge);
+export const dailyStatsStore = createDailyStatsStore(sessionRepository, categoryRepository);
+export const categoryStore = createCategoryStore(
+  categoryRepository,
+  async () => {
+    await dailyStatsStore.refresh();
+  }
+);
 export const goalStore = createGoalStore(goalRepository);
 export const milestoneStore = createMilestoneStore(
   milestoneRepository,

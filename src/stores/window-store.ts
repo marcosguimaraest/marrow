@@ -1,30 +1,56 @@
 import { writable } from 'svelte/store';
-import type { IWindowManager } from '../infra/tauri-window-adapter';
+import type { IWindowManager } from '../domain/window-manager';
 
-export type WindowViewMode = 'HUB' | 'ACTIVE_SESSION' | 'WIDGET';
+export type WindowViewMode = 'HUB' | 'ACTIVE_SESSION';
 
 export function createWindowStore(windowManager: IWindowManager) {
   const currentView = writable<WindowViewMode>('HUB');
+  const alwaysOnTopStore = writable<boolean>(true);
   let autoWidgetOnBlur: boolean = true;
   let activeViewValue: WindowViewMode = 'HUB';
+  let alwaysOnTopValue: boolean = true;
 
   currentView.subscribe((val) => {
     activeViewValue = val;
   });
 
+  alwaysOnTopStore.subscribe((val) => {
+    alwaysOnTopValue = val;
+  });
+
+  // Load initial pin state
+  windowManager.isAlwaysOnTop().then((pinned) => {
+    alwaysOnTopStore.set(pinned);
+  });
+
   const toHub = async () => {
     currentView.set('HUB');
-    await windowManager.toExpandedMode();
+    await windowManager.expandFromWidget();
   };
 
   const toActiveSession = async () => {
     currentView.set('ACTIVE_SESSION');
-    await windowManager.toExpandedMode();
+    await windowManager.expandFromWidget();
   };
 
   const toWidget = async () => {
-    currentView.set('WIDGET');
-    await windowManager.toWidgetMode();
+    // Na janela principal, preservamos ACTIVE_SESSION para que ela nunca fique em branco
+    currentView.set('ACTIVE_SESSION');
+    await windowManager.showWidget();
+  };
+
+  const hideWidget = async () => {
+    await windowManager.hideWidget();
+  };
+
+  const toggleAlwaysOnTop = async (): Promise<boolean> => {
+    const next = await windowManager.toggleAlwaysOnTop();
+    alwaysOnTopStore.set(next);
+    return next;
+  };
+
+  const setWidgetPillMode = async (isPill: boolean) => {
+    await windowManager.setWidgetPillMode(isPill);
   };
 
   const minimize = async () => {
@@ -45,9 +71,15 @@ export function createWindowStore(windowManager: IWindowManager) {
 
   return {
     subscribe: currentView.subscribe,
+    alwaysOnTop: { subscribe: alwaysOnTopStore.subscribe },
+    getAlwaysOnTop: () => alwaysOnTopValue,
+    getView: () => activeViewValue,
     toHub,
     toActiveSession,
     toWidget,
+    hideWidget,
+    toggleAlwaysOnTop,
+    setWidgetPillMode,
     minimize,
     setAutoWidgetOnBlur,
     setupFocusListener,
