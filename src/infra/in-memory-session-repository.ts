@@ -20,6 +20,10 @@ export class InMemorySessionRepository implements ISessionRepository {
       .map((s) => ({ ...s }));
   }
 
+  async findAll(): Promise<Session[]> {
+    return Array.from(this.sessions.values()).map((s) => ({ ...s }));
+  }
+
   async update(session: Session): Promise<void> {
     if (!this.sessions.has(session.id)) {
       throw new Error(`Session with id ${session.id} does not exist`);

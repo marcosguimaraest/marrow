@@ -139,6 +139,19 @@ export class SqliteSessionRepository implements ISessionRepository {
     return rows.map((r) => this.mapRowToSession(r));
   }
 
+  async findAll(): Promise<Session[]> {
+    const db = await this.getDb();
+    if (!db) {
+      this.loadFromLocalStorage();
+      return Array.from(this.memoryFallback.values()).map((s) => ({ ...s }));
+    }
+
+    const rows: SqliteRow[] = await db.select(
+      'SELECT * FROM sessions ORDER BY started_at ASC'
+    );
+    return rows.map((r) => this.mapRowToSession(r));
+  }
+
   async update(session: Session): Promise<void> {
     const db = await this.getDb();
     if (!db) {

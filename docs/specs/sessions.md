@@ -78,3 +78,5 @@ CREATE INDEX IF NOT EXISTS idx_sessions_goal_id ON sessions (goal_id);
    - Ao esgotar o tempo planejado (`plannedDurationSec`), a sessão é automaticamente persistida como `COMPLETED` com `actualFocusSec = plannedDurationSec`.
    - O aplicativo toca o feedback sonoro de conclusão, emite notificação nativa Windows Toast, recalcula as estatísticas diárias e metas, e transita a janela automaticamente de volta ao Hub Inicial (`HUB`).
    - Durante a pausa técnica, o usuário conta com ação direta para selar o bloco e retornar ao Hub sem necessidade de retomar o foco.
+7. **Recuperação Global de Sessões (`findAll`):**
+   - Disponibiliza todas as sessões registradas ordenadas cronologicamente (`ORDER BY started_at ASC`), permitindo a agregação multi-dia de horas acumuladas em domínios de longo prazo (como Milestones).

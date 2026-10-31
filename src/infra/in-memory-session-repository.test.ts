@@ -48,6 +48,20 @@ describe('InMemorySessionRepository (TDD)', () => {
     expect(todaySessions.map((s) => s.id)).toEqual(['s-today-1', 's-today-2']);
   });
 
+  it('should find all sessions across multiple dates', async () => {
+    const session1 = { ...mockSession, id: 's-1', date: '2026-10-18' };
+    const session2 = { ...mockSession, id: 's-2', date: '2026-10-19' };
+    const session3 = { ...mockSession, id: 's-3', date: '2026-10-20' };
+
+    await repository.save(session1);
+    await repository.save(session2);
+    await repository.save(session3);
+
+    const all = await repository.findAll();
+    expect(all).toHaveLength(3);
+    expect(all.map((s) => s.id)).toEqual(['s-1', 's-2', 's-3']);
+  });
+
   it('should update an existing session', async () => {
     const activeSession: Session = {
       ...mockSession,

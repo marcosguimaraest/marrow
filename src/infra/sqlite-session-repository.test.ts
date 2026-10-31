@@ -66,4 +66,32 @@ describe('SqliteSessionRepository - Date Reconciliation (TDD)', () => {
     expect(executedUpdates).toHaveLength(1);
     expect(executedUpdates[0].params).toEqual(['2026-10-20', 'sqlite-sess-1']);
   });
+
+  it('should find all sessions across multiple dates', async () => {
+    const session1: Session = {
+      id: 'sess-1',
+      mission: 'Sessão 1',
+      territory: 'TRABALHO_PROFUNDO',
+      plannedDurationSec: 1800,
+      actualFocusSec: 1800,
+      pauseDurationSec: 0,
+      shieldEnabled: true,
+      status: 'COMPLETED',
+      startedAt: '2026-10-18T10:00:00.000Z',
+      date: '2026-10-18',
+    };
+    const session2: Session = {
+      ...session1,
+      id: 'sess-2',
+      startedAt: '2026-10-19T10:00:00.000Z',
+      date: '2026-10-19',
+    };
+
+    await repository.save(session1);
+    await repository.save(session2);
+
+    const all = await repository.findAll();
+    expect(all).toHaveLength(2);
+    expect(all.map((s) => s.id)).toEqual(['sess-1', 'sess-2']);
+  });
 });
