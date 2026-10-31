@@ -10,6 +10,7 @@
     audioService,
   } from '../stores';
   import { formatDurationMinutesSeconds } from '../domain/daily-stats';
+  import { getGoalThemeClasses } from '../domain/goal-theme';
   import NewGoalModal from './modals/NewGoalModal.svelte';
   import NewMilestoneModal from './modals/NewMilestoneModal.svelte';
   import NewCategoryModal from './modals/NewCategoryModal.svelte';
@@ -18,7 +19,12 @@
   import type { MilestoneFilter } from '../stores/milestone-store';
   import type { LifeTerritory } from '../domain/session';
   import type { Category } from '../domain/category';
-  import type { Goal } from '../domain/goal';
+  import {
+    formatDurationHuman,
+    calculateGoalRemainingSec,
+    calculateGoalRemainingMin,
+    type Goal,
+  } from '../domain/goal';
   import type { Milestone, MilestoneStatus } from '../domain/milestone';
 
   let selectedDurationMin: number = 45;
@@ -207,7 +213,7 @@
 
   async function handleStartSession() {
     const activeCat = $categoryStore.categories.find(c => c.id === $categoryStore.selectedCategoryId);
-    const mission = missionText.trim() || (activeCat ? activeCat.name : 'Bloco de Foco Consciente');
+    const mission = missionText.trim() || (selectedGoalItem ? `Focar em: ${selectedGoalItem.goal.title}` : (activeCat ? activeCat.name : 'Bloco de Foco Consciente'));
 
     const legacyTerritory = activeCat ? mapCategoryToLegacyTerritory(activeCat.name) : 'TRABALHO_PROFUNDO';
 
@@ -226,6 +232,61 @@
   async function handleResumeInterrupted(sessionId: string) {
     await sessionStore.resumeInterruptedSession(sessionId);
     await windowStore.toWidget();
+  }
+
+  $: activeSession = $sessionStore.activeSession;
+  $: focusRemaining = $sessionStore.focusRemainingSec;
+  $: isPaused = $sessionStore.isPaused;
+  $: pauseElapsed = $sessionStore.pauseElapsedSec;
+  $: pauseRemaining = $sessionStore.pauseRemainingSec;
+  $: pauseMode = $sessionStore.pauseMode;
+
+  $: activeCategoryForSession = $categoryStore.categories.find(c => c.id === activeSession?.categoryId);
+  $: activeGoalForSession = $goalStore.goalsWithProgress.find(g => g.goal.id === activeSession?.goalId);
+
+  $: totalPlannedSec = activeSession?.plannedDurationSec ?? 2700;
+  $: actualFocusSec = activeSession?.actualFocusSec ?? 0;
+  $: focusPercentage = Math.min(100, Math.round((actualFocusSec / totalPlannedSec) * 100));
+  $: filledBlocksCount = Math.floor((actualFocusSec / totalPlannedSec) * 12);
+
+  async function goToConcentrationMenu() {
+    await windowStore.toActiveSession();
+  }
+
+  async function openMiniWidgetOverlay() {
+    await windowStore.toWidget(true);
+  }
+
+  function handleDefinedPause(min: number = 10) {
+    sessionStore.pauseSession({ mode: 'defined', durationMin: min });
+  }
+
+  function handleResume() {
+    sessionStore.resumeSession();
+  }
+
+  async function handleSealFromHub() {
+    await sessionStore.sealStampEarly();
+    await dailyStatsStore.refresh();
+    await goalStore.refresh();
+    await milestoneStore.refresh();
+  }
+
+  function promptInterruptFromHub() {
+    confirmTitle = 'INTERROMPER BLOCO';
+    confirmSubtitle = 'Sessão de Foco Ativa';
+    confirmMessage = `Deseja realmente interromper o bloco "${activeSession?.mission || 'Bloco de Foco'}"?\n\nO tempo cumprido até agora (${formatDurationMinutesSeconds(actualFocusSec)}) será gravado com segurança nos seus registros diários.`;
+    confirmConfirmText = 'Interromper Sessão';
+    confirmCancelText = 'Continuar no Foco';
+    confirmIsAlertOnly = false;
+    confirmIsDestructive = true;
+    confirmAction = async () => {
+      await sessionStore.interruptSession('Interrompido via Hub Inicial');
+      await dailyStatsStore.refresh();
+      await goalStore.refresh();
+      await milestoneStore.refresh();
+    };
+    isConfirmModalOpen = true;
   }
 
   const todayFormatted = new Intl.DateTimeFormat('pt-BR', {
@@ -259,16 +320,165 @@
     milestoneStore.setFilter(filter);
   }
 
+  $: selectedGoalItem = $goalStore.selectedGoalId
+    ? $goalStore.goalsWithProgress.find(g => g.goal.id === $goalStore.selectedGoalId) ?? null
+    : null;
+
+  $: linkedMilestoneItem = selectedGoalItem?.goal.milestoneId
+    ? $milestoneStore.milestonesWithProgress.find(m => m.milestone.id === selectedGoalItem.goal.milestoneId) ?? null
+    : null;
+
+  $: goalRemainingSec = selectedGoalItem
+    ? calculateGoalRemainingSec(selectedGoalItem.goal.targetDurationSec, selectedGoalItem.progress.accumulatedSec)
+    : 0;
+
+  $: goalRemainingMin = selectedGoalItem
+    ? calculateGoalRemainingMin(selectedGoalItem.goal.targetDurationSec, selectedGoalItem.progress.accumulatedSec)
+    : 0;
+
+  let prevGoalId: string | null = null;
+  $: if ($goalStore.selectedGoalId !== prevGoalId) {
+    const newlySelected = $goalStore.selectedGoalId;
+    prevGoalId = newlySelected;
+    if (newlySelected) {
+      const target = $goalStore.goalsWithProgress.find(g => g.goal.id === newlySelected);
+      if (target) {
+        if (target.goal.categoryId) {
+          categoryStore.selectCategory(target.goal.categoryId);
+        }
+        const rem = calculateGoalRemainingMin(target.goal.targetDurationSec, target.progress.accumulatedSec);
+        if (rem > 0) {
+          selectedDurationMin = rem;
+          isCustomDurationActive = false;
+        } else {
+          selectedDurationMin = 45;
+          isCustomDurationActive = false;
+        }
+      }
+    } else {
+      selectedDurationMin = 45;
+      isCustomDurationActive = false;
+    }
+  }
+
+  function unlinkGoal() {
+    goalStore.selectGoal(null);
+    selectedDurationMin = 45;
+    isCustomDurationActive = false;
+  }
+
   function toggleGoalSelection(goalId: string) {
     if ($goalStore.selectedGoalId === goalId) {
-      goalStore.selectGoal(null);
+      unlinkGoal();
     } else {
       goalStore.selectGoal(goalId);
-      const target = $goalStore.goalsWithProgress.find(g => g.goal.id === goalId);
-      if (target && target.goal.categoryId) {
-        categoryStore.selectCategory(target.goal.categoryId);
-      }
     }
+  }
+
+  interface ContextMenuState {
+    isOpen: boolean;
+    x: number;
+    y: number;
+    type: 'GOAL' | 'MILESTONE';
+    targetGoal: Goal | null;
+    targetMilestone: Milestone | null;
+  }
+
+  let contextMenu: ContextMenuState = {
+    isOpen: false,
+    x: 0,
+    y: 0,
+    type: 'GOAL',
+    targetGoal: null,
+    targetMilestone: null,
+  };
+
+  function handleGoalContextMenu(e: MouseEvent, goal: Goal) {
+    e.preventDefault();
+    e.stopPropagation();
+    contextMenu = {
+      isOpen: true,
+      x: Math.min(window.innerWidth - 210, e.clientX),
+      y: Math.min(window.innerHeight - 200, e.clientY),
+      type: 'GOAL',
+      targetGoal: goal,
+      targetMilestone: null,
+    };
+  }
+
+  function handleMilestoneContextMenu(e: MouseEvent, ms: Milestone) {
+    e.preventDefault();
+    e.stopPropagation();
+    contextMenu = {
+      isOpen: true,
+      x: Math.min(window.innerWidth - 210, e.clientX),
+      y: Math.min(window.innerHeight - 220, e.clientY),
+      type: 'MILESTONE',
+      targetGoal: null,
+      targetMilestone: ms,
+    };
+  }
+
+  function closeContextMenu() {
+    if (contextMenu.isOpen) {
+      contextMenu.isOpen = false;
+    }
+  }
+
+  function formatCleanDate(dateStr?: string): string {
+    if (!dateStr) return '';
+    try {
+      const [year, month, day] = dateStr.split('-');
+      const d = new Date(parseInt(year, 10), parseInt(month, 10) - 1, parseInt(day, 10));
+      return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short' }).format(d).replace('.', '');
+    } catch {
+      return dateStr;
+    }
+  }
+
+  function getMilestoneThemeClasses(theme?: string) {
+    switch (theme) {
+      case 'AMBER':
+        return {
+          headerBg: 'bg-amber-gold text-ink-black',
+          badgeBg: 'bg-ink-black text-surface-bright',
+          accentText: 'text-ink-black font-extrabold',
+          progressBg: 'bg-amber-gold',
+          dotBg: 'bg-amber-gold',
+        };
+      case 'TERRACOTTA':
+        return {
+          headerBg: 'bg-terracotta text-surface-bright',
+          badgeBg: 'bg-terracotta-dark text-secondary-fixed',
+          accentText: 'text-amber-gold font-extrabold',
+          progressBg: 'bg-terracotta',
+          dotBg: 'bg-terracotta',
+        };
+      case 'INK':
+        return {
+          headerBg: 'bg-ink-black text-surface-bright',
+          badgeBg: 'bg-on-surface-variant text-surface-bright',
+          accentText: 'text-amber-gold font-extrabold',
+          progressBg: 'bg-ink-black',
+          dotBg: 'bg-ink-black',
+        };
+      case 'FOREST':
+      default:
+        return {
+          headerBg: 'bg-forest-dark text-surface-bright',
+          badgeBg: 'bg-forest-container text-primary-fixed',
+          accentText: 'text-amber-gold font-extrabold',
+          progressBg: 'bg-forest-dark',
+          dotBg: 'bg-forest-dark',
+        };
+    }
+  }
+
+
+
+  function getCategoryTodayTime(catId: string): string {
+    const item = $dailyStatsStore.stats.categoryBreakdown.find(b => b.categoryId === catId);
+    return item ? item.formattedTime : '0m';
   }
 </script>
 
@@ -299,11 +509,38 @@
           </span>
           <span class="text-paper-border text-xs">/</span>
           <span class="text-xs font-medium text-on-surface-variant uppercase tracking-wider">Ciclo 08 • Semana 43</span>
+
+          {#if activeSession}
+            <span class="text-paper-border text-xs">/</span>
+            <button
+              type="button"
+              onclick={goToConcentrationMenu}
+              class="btn-press px-3 py-1 text-xs font-bold uppercase tracking-wider bg-forest-dark text-amber-gold rounded-lg stamp-border brutal-shadow-sm flex items-center gap-2 cursor-pointer hover:bg-forest-container transition-all"
+              title="Clique para ir à tela monumental de concentração"
+            >
+              <span class="w-2 h-2 rounded-full {isPaused ? 'bg-amber-gold animate-bounce' : 'bg-surface-bright animate-ping'}"></span>
+              <span>{isPaused ? 'PAUSA TÉCNICA' : 'FOCO'}: {isPaused ? (pauseMode === 'defined' ? formatDurationMinutesSeconds(pauseRemaining) : formatDurationMinutesSeconds(pauseElapsed)) : formatDurationMinutesSeconds(focusRemaining)}</span>
+              <span class="material-symbols-outlined text-[14px] text-surface-bright">open_in_full</span>
+            </button>
+          {/if}
         </nav>
       </div>
 
       <!-- Right Header Actions -->
       <div class="flex items-center gap-3">
+        {#if activeSession}
+          <!-- Floating Mini Widget Button -->
+          <button
+            type="button"
+            onclick={openMiniWidgetOverlay}
+            class="btn-press flex items-center gap-1.5 bg-surface-container hover:bg-surface-bright px-3.5 py-1.5 rounded-lg stamp-border brutal-shadow-sm text-xs font-bold text-forest-dark transition-all cursor-pointer"
+            title="Abrir Mini Widget flutuante PiP no canto da tela mantendo o Hub aberto"
+          >
+            <span class="material-symbols-outlined text-[16px] text-terracotta">picture_in_picture_alt</span>
+            <span class="hidden sm:inline">Mini Widget</span>
+          </button>
+        {/if}
+
         <!-- Honk Goose Badge -->
         <button
           type="button"
@@ -447,100 +684,152 @@
                 {@const isSelected = $goalStore.selectedGoalId === item.goal.id}
                 {@const cat = $categoryStore.categories.find(c => c.id === item.goal.categoryId)}
                 {@const linkedMs = $milestoneStore.milestonesWithProgress.find(m => m.milestone.id === item.goal.milestoneId)}
+                {@const goalTheme = getGoalThemeClasses(item.goal.colorTheme)}
                 <div
-                  class="relative overflow-hidden rounded-marrow p-3.5 stamp-border brutal-shadow transition-transform hover:-translate-y-0.5 cursor-pointer {item.progress.isCompleted ? 'bg-forest-dark text-surface-bright' : 'bg-surface-bright text-on-surface'} {isSelected ? 'ring-2 ring-terracotta shadow-brutal-terracotta' : ''}"
+                  class="relative overflow-hidden rounded-marrow p-3.5 stamp-border brutal-shadow transition-transform hover:-translate-y-0.5 cursor-pointer {item.progress.isCompleted ? goalTheme.cardBg : 'bg-surface-bright text-on-surface'} {isSelected ? 'ring-2 ring-terracotta shadow-brutal-terracotta' : ''}"
                   onclick={() => toggleGoalSelection(item.goal.id)}
+                  oncontextmenu={(e) => handleGoalContextMenu(e, item.goal)}
                   role="button"
                   tabindex="0"
                   onkeydown={(e) => { if (e.key === 'Enter') toggleGoalSelection(item.goal.id); }}
                 >
-                  {#if !item.progress.isCompleted && item.progress.percentage > 0}
-                    <div
-                      class="absolute top-0 bottom-0 left-0 bg-amber-gold/25 pointer-events-none rounded-l-[14px]"
-                      style="width: {item.progress.percentage}%;"
-                    ></div>
-                  {/if}
-
+                  <!-- Camada Base: Fundo claro/kraft com tipografia escura -->
                   <div class="relative z-10">
                     <div class="flex items-start justify-between gap-2 mb-2">
                       <div class="flex flex-wrap items-center gap-1.5">
-                        <span class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider {item.progress.isCompleted ? 'bg-[#002110] text-primary-fixed-dim' : 'bg-surface-container-highest text-on-surface'}">
+                        <span class="text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider {item.progress.isCompleted ? goalTheme.badgeCat + ' stamp-border-sm' : 'bg-ink-black text-surface-bright stamp-border-sm'}">
                           {cat ? cat.name : 'GERAL'}
                         </span>
-                        <span class="text-[10px] px-2 py-0.5 rounded-full font-semibold {item.progress.isCompleted ? 'bg-forest-container text-surface-bright' : 'bg-surface-container text-on-surface'}">
+                        <span class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase {item.progress.isCompleted ? goalTheme.badgeType + ' stamp-border-sm' : 'bg-ink-black text-surface-bright stamp-border-sm'}">
                           {item.goal.type === 'FIXED_DAILY' ? 'FIXA DIÁRIA' : (item.goal.type === 'CYCLE' ? 'CICLO' : 'SÓ HOJE')}
                         </span>
                         {#if linkedMs}
-                          <span class="text-[10px] px-2 py-0.5 rounded-full font-bold stamp-border flex items-center gap-1 {item.progress.isCompleted ? 'bg-amber-gold text-forest-dark' : 'bg-amber-container text-amber-gold'}">
+                          <span class="text-[10px] px-2 py-0.5 rounded-full font-bold stamp-border-sm flex items-center gap-1 {item.progress.isCompleted ? 'bg-amber-gold text-forest-dark' : 'bg-surface-container-high text-forest-dark'}">
                             <span class="material-symbols-outlined text-[11px]">flag</span>
-                            <span class="truncate max-w-[110px]">{linkedMs.milestone.title}</span>
+                            <span class="truncate max-w-[100px]">{linkedMs.milestone.title}</span>
                           </span>
                         {/if}
                       </div>
 
-                      <div class="flex items-center gap-1">
+                      <div class="flex items-center gap-1.5 shrink-0">
                         {#if isSelected}
-                          <span class="text-[10px] font-extrabold uppercase bg-terracotta text-surface-bright px-2 py-0.2 rounded-full stamp-border">
-                            ALVO ATIVO
+                          <span class="text-[9px] font-black uppercase bg-terracotta text-surface-bright px-2 py-0.2 rounded-full stamp-border">
+                            ALVO
                           </span>
                         {/if}
                         {#if item.progress.isCompleted}
-                          <div class="w-6 h-6 rounded-full bg-surface-bright text-forest-dark flex items-center justify-center font-bold text-xs stamp-border">
+                          <div class="w-5 h-5 rounded-full {goalTheme.badgeCheck} flex items-center justify-center font-black text-xs stamp-border">
                             ✓
                           </div>
                         {:else}
-                          <span class="text-[11px] font-bold {item.progress.percentage > 0 ? 'bg-terracotta text-surface-bright' : 'bg-surface-container text-paper-border'} px-2 py-0.5 rounded-full brutal-shadow-sm">
+                          <span class="text-[11px] font-extrabold {item.progress.percentage > 0 ? goalTheme.badgeProgress : 'bg-surface-container text-ink-black'} px-2 py-0.5 rounded-full stamp-border brutal-shadow-sm">
                             {item.progress.percentage}%
                           </span>
                         {/if}
-
-                        <!-- Ações Diretas da Meta -->
-                        <div class="flex items-center gap-1 ml-1.5">
-                          <button
-                            type="button"
-                            onclick={(e) => { e.stopPropagation(); openEditGoal(item.goal); }}
-                            class="w-6 h-6 rounded flex items-center justify-center bg-surface-container hover:bg-forest-dark hover:text-amber-gold stamp-border text-forest-dark transition-all btn-press cursor-pointer"
-                            title="Editar Meta"
-                          >
-                            <span class="material-symbols-outlined text-[13px]">edit</span>
-                          </button>
-                          <button
-                            type="button"
-                            onclick={(e) => { e.stopPropagation(); promptDeactivateGoal(item.goal); }}
-                            class="w-6 h-6 rounded flex items-center justify-center bg-surface-container hover:bg-terracotta hover:text-white stamp-border text-forest-dark transition-all btn-press cursor-pointer"
-                            title="Desativar Meta"
-                          >
-                            <span class="material-symbols-outlined text-[13px]">delete</span>
-                          </button>
-                        </div>
                       </div>
                     </div>
 
                     <div>
-                      <h4 class="text-[15px] font-bold leading-snug tracking-tight mb-0.5 {item.progress.isCompleted ? 'text-white' : 'text-forest-dark'}">
+                      <h4 class="text-[15px] font-extrabold leading-snug tracking-tight mb-0.5 {item.progress.isCompleted ? goalTheme.titleText : 'text-ink-black'}">
                         {item.goal.title}
                       </h4>
                       {#if item.goal.description}
-                        <p class="text-[11px] {item.progress.isCompleted ? 'text-primary-fixed-dim' : 'text-on-surface-variant'}">
+                        <p class="text-[11px] font-normal {item.progress.isCompleted ? goalTheme.descText : 'text-on-surface-variant'}">
                           {item.goal.description}
                         </p>
                       {/if}
                     </div>
 
-                    <div class="mt-3 pt-2.5 border-t {item.progress.isCompleted ? 'border-forest-container' : 'border-paper-border-variant'} flex items-center justify-between">
+                    <div class="mt-3 pt-2.5 border-t {item.progress.isCompleted ? goalTheme.borderDivider : 'border-ink-black/20'} flex items-center justify-between">
                       <div class="flex items-center gap-1.5">
-                        <span class="material-symbols-outlined text-[15px] {item.progress.isCompleted ? 'text-primary-fixed' : (item.progress.percentage > 0 ? 'text-terracotta' : 'text-paper-border')}">
-                          {item.progress.isCompleted ? 'check_circle' : (item.progress.percentage > 0 ? 'hourglass_top' : 'radio_button_unchecked')}
-                        </span>
-                        <span class="text-[11px] font-bold uppercase {item.progress.isCompleted ? 'text-surface-bright' : 'text-on-surface-variant'}">
-                          {item.progress.statusText}
-                        </span>
+                        {#if item.progress.isCompleted}
+                          <span class="text-[12px] {goalTheme.footerCheck} font-black">✓</span>
+                          <span class="text-[11px] font-extrabold uppercase tracking-wider {goalTheme.footerStatus}">
+                            CONCLUÍDA
+                          </span>
+                        {:else if item.progress.accumulatedSec > 0}
+                          <span class="text-[13px] {goalTheme.progressIndicator}">⏳</span>
+                          <span class="text-[11px] font-extrabold uppercase tracking-wider text-ink-black">
+                            EM ANDAMENTO
+                          </span>
+                        {:else}
+                          <span class="w-3.5 h-3.5 rounded-full border-[1.5px] border-ink-black inline-block"></span>
+                          <span class="text-[11px] font-extrabold uppercase tracking-wider text-ink-black">
+                            NÃO INICIADA
+                          </span>
+                        {/if}
                       </div>
-                      <span class="text-[11px] px-2.5 py-0.5 rounded-md font-bold stamp-border {item.progress.isCompleted ? 'bg-[#002110] text-primary-fixed' : 'bg-surface-container-high text-forest-dark'}">
-                        {item.progress.formattedProgress}
-                      </span>
+
+                      <div class="flex items-center gap-1 text-[11px] font-extrabold {item.progress.isCompleted ? goalTheme.footerTelemetry : 'text-ink-black'}">
+                        <span>⏱</span>
+                        <span>{item.progress.formattedProgress}</span>
+                      </div>
                     </div>
                   </div>
+
+                  <!-- Camada de Progresso Recortada (Cor 100% Sólida e Tipografia Clara de Alto Contraste) -->
+                  {#if !item.progress.isCompleted && item.progress.accumulatedSec > 0}
+                    <div
+                      class="absolute inset-0 p-3.5 pointer-events-none select-none {goalTheme.cardBg}"
+                      style="clip-path: inset(0 {100 - item.progress.percentage}% 0 0);"
+                      aria-hidden="true"
+                    >
+                      <div class="relative z-10">
+                        <div class="flex items-start justify-between gap-2 mb-2">
+                          <div class="flex flex-wrap items-center gap-1.5">
+                            <span class="text-[10px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider {goalTheme.badgeCat} stamp-border-sm">
+                              {cat ? cat.name : 'GERAL'}
+                            </span>
+                            <span class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase {goalTheme.badgeType} stamp-border-sm">
+                              {item.goal.type === 'FIXED_DAILY' ? 'FIXA DIÁRIA' : (item.goal.type === 'CYCLE' ? 'CICLO' : 'SÓ HOJE')}
+                            </span>
+                            {#if linkedMs}
+                              <span class="text-[10px] px-2 py-0.5 rounded-full font-bold stamp-border-sm flex items-center gap-1 bg-amber-gold text-forest-dark">
+                                <span class="material-symbols-outlined text-[11px]">flag</span>
+                                <span class="truncate max-w-[100px]">{linkedMs.milestone.title}</span>
+                              </span>
+                            {/if}
+                          </div>
+
+                          <div class="flex items-center gap-1.5 shrink-0">
+                            {#if isSelected}
+                              <span class="text-[9px] font-black uppercase bg-terracotta text-surface-bright px-2 py-0.2 rounded-full stamp-border">
+                                ALVO
+                              </span>
+                            {/if}
+                            <span class="text-[11px] font-extrabold {goalTheme.badgeProgress} px-2 py-0.5 rounded-full stamp-border brutal-shadow-sm">
+                              {item.progress.percentage}%
+                            </span>
+                          </div>
+                        </div>
+
+                        <div>
+                          <h4 class="text-[15px] font-extrabold leading-snug tracking-tight mb-0.5 {goalTheme.titleText}">
+                            {item.goal.title}
+                          </h4>
+                          {#if item.goal.description}
+                            <p class="text-[11px] font-normal {goalTheme.descText}">
+                              {item.goal.description}
+                            </p>
+                          {/if}
+                        </div>
+
+                        <div class="mt-3 pt-2.5 border-t {goalTheme.borderDivider} flex items-center justify-between">
+                          <div class="flex items-center gap-1.5">
+                            <span class="text-[13px] {goalTheme.footerStatus}">⏳</span>
+                            <span class="text-[11px] font-extrabold uppercase tracking-wider {goalTheme.footerStatus}">
+                              EM ANDAMENTO
+                            </span>
+                          </div>
+
+                          <div class="flex items-center gap-1 text-[11px] font-extrabold {goalTheme.footerTelemetry}">
+                            <span>⏱</span>
+                            <span>{item.progress.formattedProgress}</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  {/if}
                 </div>
               {/each}
             {/if}
@@ -604,157 +893,100 @@
                 {@const cat = $categoryStore.categories.find(c => c.id === item.milestone.categoryId)}
                 {@const isExpanded = expandedMilestoneIds.has(item.milestone.id)}
                 {@const isCompleted = item.milestone.status === 'COMPLETED'}
-                <div class="relative overflow-hidden rounded-marrow p-3.5 bg-surface-bright text-on-surface stamp-border brutal-shadow transition-all">
-                  <div class="flex items-start justify-between gap-2 mb-2">
-                    <div class="flex flex-wrap items-center gap-1.5">
-                      <!-- Status badge -->
-                      <span class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider stamp-border {item.milestone.status === 'ACTIVE' ? 'bg-forest-dark text-surface-bright' : (item.milestone.status === 'COMPLETED' ? 'bg-terracotta text-surface-bright' : 'bg-surface-container-highest text-on-surface')}">
-                        {item.milestone.status === 'ACTIVE' ? 'ATIVO' : (item.milestone.status === 'COMPLETED' ? 'CONCLUÍDO' : (item.milestone.status === 'ARCHIVED' ? 'ARQUIVADO' : 'ABANDONADO'))}
-                      </span>
-                      {#if cat}
-                        <span class="text-[10px] px-2 py-0.5 rounded-full font-medium bg-surface-container text-on-surface flex items-center gap-1">
-                          <span class="material-symbols-outlined text-[12px]">{cat.icon}</span>
-                          {cat.name}
+                {@const theme = getMilestoneThemeClasses(item.milestone.colorTheme)}
+                <div
+                  class="rounded-marrow stamp-border brutal-shadow overflow-hidden bg-surface-bright flex flex-col justify-between cursor-pointer hover:-translate-y-0.5 transition-all"
+                  oncontextmenu={(e) => handleMilestoneContextMenu(e, item.milestone)}
+                  onclick={() => toggleExpandMilestone(item.milestone.id)}
+                  role="button"
+                  tabindex="0"
+                  onkeydown={(e) => { if (e.key === 'Enter') toggleExpandMilestone(item.milestone.id); }}
+                >
+                  <!-- Topo Bicolor -->
+                  <div class="{theme.headerBg} p-3.5 border-b-2 border-ink-black">
+                    <div class="flex items-center justify-between gap-2 mb-1.5">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="{theme.badgeBg} text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full stamp-border-sm">
+                          {cat ? cat.name : 'PROJETO'}
+                        </span>
+                        <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full stamp-border-sm {item.milestone.status === 'ACTIVE' ? 'bg-forest-container text-surface-bright' : 'bg-surface-container text-ink-black'}">
+                          {item.milestone.status === 'ACTIVE' ? 'ATIVO' : (item.milestone.status === 'COMPLETED' ? 'CONCLUÍDO' : 'ARQUIVADO')}
+                        </span>
+                      </div>
+                      {#if item.milestone.targetDate}
+                        <span class="text-xs {theme.accentText} tracking-tight">
+                          {formatCleanDate(item.milestone.targetDate)}
                         </span>
                       {/if}
                     </div>
 
-                    <!-- Direct actions on milestone -->
-                    <div class="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onclick={() => openNewGoalForMilestone(item.milestone.id)}
-                        class="text-[10px] font-bold px-2 py-1 bg-amber-container text-amber-gold hover:bg-amber-gold hover:text-forest-dark rounded-md stamp-border flex items-center gap-0.5 transition-all cursor-pointer"
-                        title="Adicionar Meta Vinculada"
-                      >
-                        <span class="material-symbols-outlined text-[12px]">add</span>Meta
-                      </button>
-                      <button
-                        type="button"
-                        onclick={() => openEditMilestone(item.milestone)}
-                        class="w-6 h-6 rounded flex items-center justify-center bg-surface-container hover:bg-forest-dark hover:text-amber-gold stamp-border text-forest-dark transition-all btn-press cursor-pointer"
-                        title="Editar Milestone"
-                      >
-                        <span class="material-symbols-outlined text-[13px]">edit</span>
-                      </button>
-                      <button
-                        type="button"
-                        onclick={() => promptDeactivateMilestone(item.milestone)}
-                        class="w-6 h-6 rounded flex items-center justify-center bg-surface-container hover:bg-terracotta hover:text-white stamp-border text-forest-dark transition-all btn-press cursor-pointer"
-                        title="Desativar Milestone"
-                      >
-                        <span class="material-symbols-outlined text-[13px]">delete</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <!-- Title & Description -->
-                  <div>
-                    <h4 class="text-[15px] font-bold leading-snug tracking-tight text-forest-dark mb-0.5">
+                    <h4 class="text-base font-extrabold leading-snug tracking-tight">
                       {item.milestone.title}
                     </h4>
                     {#if item.milestone.description}
-                      <p class="text-[11px] text-on-surface-variant">
+                      <p class="text-xs opacity-90 font-normal line-clamp-1 mt-0.5">
                         {item.milestone.description}
                       </p>
                     {/if}
                   </div>
 
-                  <!-- Target date if present -->
-                  {#if item.milestone.targetDate}
-                    <div class="flex items-center gap-1 text-[10px] text-on-surface-variant font-medium mt-1.5">
-                      <span class="material-symbols-outlined text-[13px] text-terracotta">event</span>
-                      <span>Prazo Alvo: <strong class="text-forest-dark">{item.milestone.targetDate}</strong></span>
-                    </div>
-                  {/if}
-
-                  <!-- Aggregated Progress Bar -->
-                  <div class="mt-3 pt-2.5 border-t border-paper-border-variant">
-                    <div class="flex items-center justify-between text-[11px] mb-1 font-bold">
-                      <span class="text-forest-dark">
-                        {item.progress.formattedAccumulated} acumulados
-                      </span>
-                      <span class="text-terracotta">
-                        {item.progress.completedGoalsCount} / {item.progress.totalGoalsCount} metas ({item.progress.percentage}%)
-                      </span>
-                    </div>
-                    <div class="w-full bg-surface-container-high h-2.5 rounded-full overflow-hidden stamp-border">
-                      <div class="bg-forest-dark h-full transition-all" style="width: {item.progress.percentage}%;"></div>
-                    </div>
-                  </div>
-
-                  <!-- Quick Status Toggle & Expand Goals -->
-                  <div class="mt-2.5 pt-2 border-t border-dashed border-ink-black/15 flex items-center justify-between">
-                    <div class="flex items-center gap-1">
-                      {#if item.milestone.status === 'ACTIVE'}
-                        <button
-                          type="button"
-                          onclick={() => handleMilestoneStatusChange(item.milestone.id, 'COMPLETED')}
-                          class="text-[9px] font-extrabold uppercase px-2 py-0.5 rounded bg-terracotta/20 text-terracotta hover:bg-terracotta hover:text-white stamp-border transition-all cursor-pointer"
-                        >
-                          Concluir
-                        </button>
-                        <button
-                          type="button"
-                          onclick={() => handleMilestoneStatusChange(item.milestone.id, 'ARCHIVED')}
-                          class="text-[9px] font-extrabold uppercase px-2 py-0.5 rounded bg-surface-container text-on-surface hover:bg-ink-black hover:text-white stamp-border transition-all cursor-pointer"
-                        >
-                          Arquivar
-                        </button>
-                      {:else}
-                        <button
-                          type="button"
-                          onclick={() => handleMilestoneStatusChange(item.milestone.id, 'ACTIVE')}
-                          class="text-[9px] font-extrabold uppercase px-2 py-0.5 rounded bg-forest-dark text-amber-gold stamp-border hover:bg-forest-container transition-all cursor-pointer"
-                        >
-                          Reativar Marco
-                        </button>
-                      {/if}
+                  <!-- Corpo Inferior com Métricas Limpas -->
+                  <div class="p-3.5 space-y-2.5 bg-surface-bright">
+                    <div class="flex items-center justify-between text-xs font-bold text-ink-black">
+                      <div class="flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full {theme.dotBg}"></span>
+                        <span>{item.progress.completedGoalsCount} / {item.progress.totalGoalsCount} metas ({item.progress.percentage}%)</span>
+                        <span class="text-[10px] text-terracotta underline ml-1 font-extrabold">{isExpanded ? '▴ Ocultar' : '▾ Ver Metas'}</span>
+                      </div>
+                      <span class="text-xs font-extrabold text-forest-dark">⏱ {item.progress.formattedAccumulated}</span>
                     </div>
 
-                    <button
-                      type="button"
-                      onclick={() => toggleExpandMilestone(item.milestone.id)}
-                      class="text-[10px] font-bold text-forest-dark flex items-center gap-0.5 hover:text-terracotta cursor-pointer transition-colors"
-                    >
-                      <span>{item.linkedGoals.length} meta(s)</span>
-                      <span class="material-symbols-outlined text-[14px]">
-                        {isExpanded ? 'expand_less' : 'expand_more'}
-                      </span>
-                    </button>
+                    <!-- Barra de Progresso Slim -->
+                    <div class="w-full bg-surface-container-high h-2 rounded-full overflow-hidden stamp-border-sm">
+                      <div class="{theme.progressBg} h-full rounded-full transition-all" style="width: {item.progress.percentage}%;"></div>
+                    </div>
                   </div>
 
                   <!-- Expanded Linked Goals Sub-list -->
                   {#if isExpanded}
-                    <div class="mt-2.5 pt-2 border-t-2 border-ink-black/20 space-y-1.5 bg-surface-container-low p-2 rounded-lg stamp-border">
+                    <div
+                      class="border-t-2 border-ink-black/20 p-2.5 bg-surface-container-low space-y-1.5"
+                      onclick={(e) => e.stopPropagation()}
+                      onkeydown={(e) => e.stopPropagation()}
+                      role="presentation"
+                    >
+                      <div class="flex items-center justify-between pb-1 text-[11px] font-bold text-forest-dark">
+                        <span>Metas Vinculadas ({item.linkedGoals.length})</span>
+                        <button
+                          type="button"
+                          onclick={() => openNewGoalForMilestone(item.milestone.id)}
+                          class="text-terracotta font-extrabold hover:underline cursor-pointer"
+                        >
+                          + Adicionar Meta
+                        </button>
+                      </div>
+
                       {#if item.linkedGoals.length === 0}
-                        <p class="text-[11px] text-on-surface-variant text-center py-1">
-                          Nenhuma meta vinculada ainda.<br />
-                          <button
-                            type="button"
-                            onclick={() => openNewGoalForMilestone(item.milestone.id)}
-                            class="text-terracotta font-bold underline mt-0.5 inline-block cursor-pointer"
-                          >
-                            + Vincular primeira meta
-                          </button>
+                        <p class="text-[11px] text-on-surface-variant text-center py-2 font-medium">
+                          Nenhuma meta vinculada ainda.
                         </p>
                       {:else}
                         {#each item.linkedGoals as lg (lg.goal.id)}
                           {@const isSelected = $goalStore.selectedGoalId === lg.goal.id}
                           <div
-                            class="flex items-center justify-between p-1.5 rounded stamp-border cursor-pointer transition-all {isSelected ? 'bg-terracotta text-surface-bright font-bold' : 'bg-surface-bright text-on-surface hover:bg-surface-container'}"
+                            class="flex items-center justify-between p-2 rounded-lg stamp-border cursor-pointer transition-all {isSelected ? 'bg-terracotta text-surface-bright font-bold' : 'bg-surface-bright text-on-surface hover:bg-surface-container'}"
                             onclick={() => toggleGoalSelection(lg.goal.id)}
                             role="button"
                             tabindex="0"
                             onkeydown={(e) => { if (e.key === 'Enter') toggleGoalSelection(lg.goal.id); }}
                           >
                             <div class="flex items-center gap-1.5 min-w-0">
-                              <span class="material-symbols-outlined text-[13px] {lg.progress.isCompleted ? 'text-primary-fixed' : 'text-paper-border'}">
+                              <span class="material-symbols-outlined text-[14px] {lg.progress.isCompleted ? (isSelected ? 'text-surface-bright' : 'text-forest-container') : (isSelected ? 'text-surface-bright' : 'text-paper-border')}">
                                 {lg.progress.isCompleted ? 'check_circle' : 'radio_button_unchecked'}
                               </span>
-                              <span class="text-[11px] truncate">{lg.goal.title}</span>
+                              <span class="text-xs truncate">{lg.goal.title}</span>
                             </div>
-                            <span class="text-[10px] font-bold ml-2 shrink-0">
+                            <span class="text-[11px] font-bold ml-2 shrink-0">
                               {lg.progress.formattedAccumulated}
                             </span>
                           </div>
@@ -789,140 +1021,416 @@
     </section>
 
     <!-- ==========================================
-         PANEL 2: CENTRO DE DISPARO (5 COLS)
+         PANEL 2: CENTRO DE DISPARO / SESSÃO ATIVA (5 COLS)
          ========================================== -->
     <section class="lg:col-span-5 flex flex-col">
-      <div class="relative bg-surface p-5 lg:p-6 rounded-marrow stamp-border-thick brutal-shadow-forest flex flex-col">
-        <!-- Washi tape corner clip -->
-        <div class="absolute -bottom-2 -left-2 w-28 h-5 washi-tape-amber -rotate-3 rounded-sm pointer-events-none"></div>
-
-        <div class="mb-5">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-terracotta">DISPARADOR DE HIPERFOCO</span>
-          <h2 class="text-2xl font-extrabold text-forest-dark tracking-tight mt-0.5 leading-tight">COMEÇAR OS TRABALHOS</h2>
-        </div>
-
-        <!-- 1. DURATION SELECTOR -->
-        <div class="mb-5">
-          <span class="block text-xs text-ink-black font-extrabold uppercase tracking-wider mb-2">
-            1. DURAÇÃO DO BLOCO
-          </span>
-          <div class="grid grid-cols-12 gap-2">
-            <button
-              type="button"
-              onclick={selectStandardDuration}
-              class="col-span-7 btn-press flex flex-col items-center justify-center py-2.5 px-3 rounded-marrow stamp-border transition-all cursor-pointer {!isCustomDurationActive ? 'bg-forest-dark text-surface-bright brutal-shadow -rotate-0.5' : 'bg-surface-container-high text-on-surface'}"
-            >
-              <span class="text-base font-bold tracking-tight">45 MIN</span>
-              <span class="text-[10px] font-bold tracking-wider uppercase {!isCustomDurationActive ? 'text-primary-fixed-dim' : 'text-paper-border'}">PADRÃO MARROW</span>
-            </button>
-
-            <div class="col-span-5 flex items-center justify-between p-2 bg-surface-container-high rounded-marrow stamp-border brutal-shadow-sm {isCustomDurationActive ? 'ring-2 ring-forest-dark' : ''}">
-              <button
-                type="button"
-                onclick={selectCustomDuration}
-                class="flex flex-col pl-1.5 text-left flex-1"
-              >
-                <span class="text-sm font-bold text-ink-black leading-none">{customDurationMin} MIN</span>
-                <span class="text-[9px] text-on-surface-variant font-bold uppercase leading-tight mt-0.5">PERSONALIZADO</span>
-              </button>
-              <div class="flex flex-col gap-1 ml-1">
-                <button
-                  type="button"
-                  onclick={incrementCustom}
-                  class="w-6 h-5 flex items-center justify-center bg-surface-container rounded stamp-border hover:bg-surface-bright active:translate-y-0.5 transition-all cursor-pointer"
-                >
-                  <span class="material-symbols-outlined text-[14px] text-ink-black">arrow_drop_up</span>
-                </button>
-                <button
-                  type="button"
-                  onclick={decrementCustom}
-                  class="w-6 h-5 flex items-center justify-center bg-surface-container rounded stamp-border hover:bg-surface-bright active:translate-y-0.5 transition-all cursor-pointer"
-                >
-                  <span class="material-symbols-outlined text-[14px] text-ink-black">arrow_drop_down</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 2. DOMAIN / CATEGORY CHIPS -->
-        <div class="mb-5">
-          <div class="flex items-center justify-between mb-2">
-            <span class="text-xs text-ink-black font-extrabold uppercase tracking-wider flex items-center gap-1.5">
-              <span class="material-symbols-outlined text-[16px] text-forest-dark">folder_open</span>
-              2. CATEGORIA DE TRABALHO
+      {#if activeSession}
+        <!-- CARD DE SESSÃO ATIVA (EM ANDAMENTO) -->
+        <div class="relative bg-surface p-5 lg:p-6 rounded-marrow stamp-border-thick brutal-shadow-forest flex flex-col">
+          <!-- Washi tape status -->
+          <div class="absolute -top-3.5 left-6 px-4 py-1 {isPaused ? 'washi-tape-amber' : 'washi-tape-terracotta'} -rotate-1 pointer-events-none rounded-sm flex items-center justify-center gap-1.5 z-10">
+            <span class="w-2 h-2 rounded-full {isPaused ? 'bg-amber-gold animate-bounce' : 'bg-surface-bright animate-pulse'}"></span>
+            <span class="text-[10px] {isPaused ? 'text-forest-dark' : 'text-surface-bright'} font-extrabold uppercase tracking-widest">
+              {isPaused ? 'PAUSA TÉCNICA ATIVA' : 'CONCENTRAÇÃO EM ANDAMENTO'}
             </span>
           </div>
 
-          <div class="grid grid-cols-2 gap-2 mb-3">
-            {#each $categoryStore.categories as cat (cat.id)}
-              {@const isSelected = $categoryStore.selectedCategoryId === cat.id}
-              <div class="relative group">
-                <button
-                  type="button"
-                  onclick={() => categoryStore.selectCategory(cat.id)}
-                  class="btn-press w-full flex items-center justify-between p-2.5 rounded-marrow stamp-border text-left transition-transform cursor-pointer {isSelected ? 'bg-forest-dark text-surface-bright brutal-shadow -rotate-0.5 font-bold' : 'bg-surface-container text-on-surface brutal-shadow-sm hover:bg-surface-container-high'}"
-                >
-                  <div class="flex items-center gap-2.5">
-                    <span class="material-symbols-outlined text-[20px] {isSelected ? 'text-amber-gold' : 'text-forest-dark'}">{cat.icon}</span>
-                    <div>
-                      <span class="text-xs font-bold tracking-tight block uppercase leading-none truncate max-w-[110px]">{cat.name}</span>
-                    </div>
+          <div class="pt-2 mb-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div class="flex items-center gap-2">
+                {#if activeCategoryForSession}
+                  <div class="flex items-center gap-1.5 bg-forest-dark text-amber-gold px-2.5 py-1 rounded-md stamp-border">
+                    <span class="material-symbols-outlined text-[16px]">{activeCategoryForSession.icon}</span>
+                    <span class="text-xs font-extrabold uppercase tracking-wider text-surface-bright">
+                      {activeCategoryForSession.name}
+                    </span>
                   </div>
-                  <div class="flex items-center gap-1">
-                    {#if isSelected}
-                      <span class="text-[9px] bg-terracotta text-surface-bright px-2 py-0.5 rounded-full font-bold uppercase stamp-border">ATIVO</span>
-                    {/if}
-                  </div>
-                </button>
+                {/if}
+              </div>
 
-                <!-- Subtle hover actions on category card -->
-                <div class="absolute top-1.5 right-1.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity flex items-center gap-1 z-20">
-                  <button
-                    type="button"
-                    onclick={(e) => { e.stopPropagation(); openEditCategory(cat); }}
-                    class="w-5 h-5 rounded bg-surface-bright hover:bg-forest-dark hover:text-amber-gold text-forest-dark stamp-border flex items-center justify-center shadow-sm cursor-pointer"
-                    title="Editar Categoria"
-                  >
-                    <span class="material-symbols-outlined text-[12px]">edit</span>
-                  </button>
-                  {#if !cat.isDefault}
-                    <button
-                      type="button"
-                      onclick={(e) => { e.stopPropagation(); promptDeactivateCategory(cat); }}
-                      class="w-5 h-5 rounded bg-surface-bright hover:bg-terracotta hover:text-white text-forest-dark stamp-border flex items-center justify-center shadow-sm cursor-pointer"
-                      title="Desativar Categoria"
-                    >
-                      <span class="material-symbols-outlined text-[12px]">delete</span>
-                    </button>
+              {#if activeGoalForSession}
+                <div class="inline-flex items-center gap-1.5 bg-terracotta-container/30 text-terracotta-dark border border-terracotta px-2.5 py-0.5 rounded-full text-[11px] font-bold">
+                  <span class="material-symbols-outlined text-[14px]">flag</span>
+                  <span class="truncate max-w-[200px]">Meta: {activeGoalForSession.goal.title}</span>
+                </div>
+              {/if}
+            </div>
+
+            <h2 class="text-2xl font-extrabold text-forest-dark tracking-tight leading-snug">
+              {activeSession.mission || 'Bloco de Foco Consciente'}
+            </h2>
+          </div>
+
+          <!-- Monumental Countdown Box in Hub -->
+          <div class="bg-surface-container-low p-5 rounded-marrow stamp-border brutal-shadow-sm flex flex-col items-center justify-center text-center relative overflow-hidden mb-4">
+            <span class="text-[10px] uppercase font-bold text-terracotta tracking-widest">
+              {isPaused ? 'TEMPO EM PAUSA' : `TEMPO RESTANTE (${Math.round(totalPlannedSec / 60)} MIN)`}
+            </span>
+
+            <div class="text-5xl lg:text-6xl font-extrabold text-forest-dark tracking-tighter my-2 tabular-nums">
+              {#if isPaused}
+                {pauseMode === 'defined' ? formatDurationMinutesSeconds(pauseRemaining) : formatDurationMinutesSeconds(pauseElapsed)}
+              {:else}
+                {formatDurationMinutesSeconds(focusRemaining)}
+              {/if}
+            </div>
+
+            <!-- Segmented 12-block analog gauge -->
+            <div class="w-full max-w-md mt-2 mb-1.5">
+              <div class="grid grid-cols-12 gap-1.5">
+                {#each Array(12) as _, i}
+                  {@const isFilled = i < filledBlocksCount}
+                  {@const isActive = i === filledBlocksCount}
+                  <div
+                    class="h-3 rounded-sm stamp-border transition-all {isFilled ? 'bg-forest-dark' : (isActive ? 'bg-amber-gold animate-pulse' : 'bg-surface-dim border-paper-border-variant')}"
+                  ></div>
+                {/each}
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between w-full max-w-md text-[10px] font-semibold text-paper-border uppercase mt-1">
+              <span>Início: {activeSession.startedAt ? new Date(activeSession.startedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '--:--'}</span>
+              <span class="text-forest-dark font-bold">{focusPercentage}% ({formatDurationMinutesSeconds(actualFocusSec)})</span>
+              <span>Alvo: {Math.round(totalPlannedSec / 60)}m</span>
+            </div>
+          </div>
+
+          <!-- Primary Destination: IR PARA O MENU CONCENTRAÇÃO -->
+          <button
+            type="button"
+            onclick={goToConcentrationMenu}
+            class="btn-press group w-full bg-forest-dark hover:bg-forest-container text-surface-bright py-3.5 px-5 rounded-marrow stamp-border-thick brutal-shadow-forest transition-all flex items-center justify-center gap-2.5 cursor-pointer mb-3"
+            title="Abrir a tela monumental de concentração em tela cheia"
+          >
+            <span class="material-symbols-outlined text-[22px] text-amber-gold group-hover:scale-110 transition-transform">open_in_full</span>
+            <span class="text-sm font-extrabold uppercase tracking-wider text-surface-bright">
+              IR PARA O MENU CONCENTRAÇÃO
+            </span>
+          </button>
+
+          <!-- Secondary Actions: Mini Widget & Pausa/Retomar -->
+          <div class="grid grid-cols-2 gap-2 mb-3">
+            <button
+              type="button"
+              onclick={openMiniWidgetOverlay}
+              class="btn-press py-2.5 px-3 bg-surface-container hover:bg-surface-container-high text-forest-dark rounded-lg stamp-border brutal-shadow-sm text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer"
+              title="Abrir o mini widget flutuante no canto da tela mantendo o Hub aberto"
+            >
+              <span class="material-symbols-outlined text-[16px] text-terracotta">picture_in_picture_alt</span>
+              ABRIR WIDGET PiP
+            </button>
+
+            {#if !isPaused}
+              <button
+                type="button"
+                onclick={() => handleDefinedPause(10)}
+                class="btn-press py-2.5 px-3 bg-surface-container hover:bg-surface-container-high text-forest-dark rounded-lg stamp-border brutal-shadow-sm text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span class="material-symbols-outlined text-[16px]">pause_circle</span>
+                PAUSAR BLOCO
+              </button>
+            {:else}
+              <button
+                type="button"
+                onclick={handleResume}
+                class="btn-press py-2.5 px-3 bg-amber-gold hover:bg-amber-gold/90 text-forest-dark rounded-lg stamp-border-thick brutal-shadow-sm text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span class="material-symbols-outlined text-[16px]">play_circle</span>
+                RETOMAR FOCO
+              </button>
+            {/if}
+          </div>
+
+          <!-- Bottom Actions: Concluir [HONK!] e Interromper -->
+          <div class="pt-3 border-t border-ink-black/15 flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onclick={promptInterruptFromHub}
+              class="btn-press text-xs font-bold text-terracotta hover:text-terracotta-dark uppercase tracking-wider underline cursor-pointer"
+            >
+              Interromper Bloco
+            </button>
+
+            <button
+              type="button"
+              onclick={handleSealFromHub}
+              class="btn-press py-2 px-4 bg-forest-dark hover:bg-forest-container text-surface-bright rounded-lg stamp-border-thick brutal-shadow text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+            >
+              <span class="material-symbols-outlined text-[16px] text-amber-gold">check_circle</span>
+              CONCLUIR BLOCO [HONK!]
+            </button>
+          </div>
+        </div>
+      {:else}
+        <!-- Form normal de COMEÇAR OS TRABALHOS (quando não há sessão ativa) -->
+        <div class="relative bg-surface p-5 lg:p-6 rounded-marrow stamp-border-thick brutal-shadow-forest flex flex-col">
+          <!-- Washi tape corner clip -->
+          <div class="absolute -bottom-2 -left-2 w-28 h-5 washi-tape-amber -rotate-3 rounded-sm pointer-events-none"></div>
+
+          <div class="flex items-start justify-between mb-5">
+            <div>
+              <span class="text-[11px] font-bold uppercase tracking-wider text-terracotta">DISPARADOR DE HIPERFOCO</span>
+              <h2 class="text-2xl font-extrabold text-forest-dark tracking-tight mt-0.5 leading-tight">COMEÇAR OS TRABALHOS</h2>
+            </div>
+            {#if selectedGoalItem}
+              <button
+                type="button"
+                onclick={unlinkGoal}
+                class="btn-press flex items-center gap-1 text-[11px] font-bold text-on-surface-variant hover:text-terracotta px-2.5 py-1 rounded-md bg-surface-container hover:bg-surface-container-high stamp-border-sm transition-all cursor-pointer"
+                title="Desvincular meta e voltar ao modo livre de categorias"
+              >
+                <span class="material-symbols-outlined text-[14px]">close</span>
+                <span>Desvincular Meta</span>
+              </button>
+            {/if}
+          </div>
+
+        <!-- SEÇÃO DE VÍNCULO: CARD DA META vs SELETOR MANUAL DE CATEGORIAS -->
+        {#if selectedGoalItem}
+          <!-- CARD DE COMPROMISSO ALVO VINCULADO (Substitui o seletor 2x2 de categorias) -->
+          {@const boundCat = $categoryStore.categories.find(c => c.id === selectedGoalItem.goal.categoryId)}
+          <div class="bg-surface-container-low rounded-marrow p-4 stamp-border brutal-shadow-sm mb-5 transition-all">
+            <!-- Grid: Meta (Esquerda) + Milestone Pai (Direita) -->
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-3 pb-3 border-b border-ink-black/15">
+              <!-- Lado Esquerdo: Meta & Categoria Padronizada -->
+              <div class="{linkedMilestoneItem ? 'md:col-span-7' : 'md:col-span-12'} flex flex-col justify-between">
+                <div>
+                  <div class="flex items-center gap-1.5 mb-1">
+                    <span class="material-symbols-outlined text-[16px] text-terracotta">target</span>
+                    <span class="text-[10px] font-extrabold uppercase tracking-wider text-terracotta">COMPROMISSO ALVO</span>
+                  </div>
+                  <h3 class="text-base font-extrabold text-forest-dark tracking-tight leading-snug">
+                    {selectedGoalItem.goal.title}
+                  </h3>
+                  {#if selectedGoalItem.goal.description}
+                    <p class="text-[11px] text-on-surface-variant line-clamp-1 mt-0.5">
+                      {selectedGoalItem.goal.description}
+                    </p>
+                  {/if}
+                </div>
+
+                <!-- Categoria Padronizada (estilo idêntico ao Marrow com lock) + Tipo de Meta -->
+                <div class="flex flex-wrap items-center gap-2 mt-2.5">
+                  <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] bg-forest-dark text-surface-bright stamp-border-sm font-bold text-xs" title="Categoria travada pela meta">
+                    <span class="material-symbols-outlined text-[15px] text-amber-gold">{boundCat ? boundCat.icon : 'folder'}</span>
+                    <span class="uppercase tracking-tight">{boundCat ? boundCat.name : 'GERAL'}</span>
+                    <span class="material-symbols-outlined text-[12px] opacity-75" title="Travada para esta sessão">lock</span>
+                  </div>
+
+                  <span class="text-[10px] font-bold uppercase px-2 py-1 rounded-[8px] bg-ink-black text-surface-bright stamp-border-sm">
+                    {selectedGoalItem.goal.type === 'FIXED_DAILY' ? 'FIXA DIÁRIA' : (selectedGoalItem.goal.type === 'CYCLE' ? 'CICLO' : 'SÓ HOJE')}
+                  </span>
+                </div>
+              </div>
+
+              <!-- Lado Direito: Milestone com Detalhes (se vinculado) -->
+              {#if linkedMilestoneItem}
+                <div class="md:col-span-5 bg-surface-container-high p-2.5 rounded-[10px] stamp-border-sm flex flex-col justify-between">
+                  <div>
+                    <div class="flex items-center justify-between text-[10px] font-extrabold uppercase text-forest-dark mb-1">
+                      <span class="flex items-center gap-1">
+                        <span class="material-symbols-outlined text-[13px] text-terracotta">flag</span>
+                        <span>MILESTONE PAI</span>
+                      </span>
+                      <span class="text-terracotta font-bold">{linkedMilestoneItem.progress.percentage}%</span>
+                    </div>
+                    <h4 class="text-xs font-bold text-ink-black tracking-tight truncate" title={linkedMilestoneItem.milestone.title}>
+                      {linkedMilestoneItem.milestone.title}
+                    </h4>
+                  </div>
+
+                  <div class="mt-2 pt-1.5 border-t border-ink-black/10 flex items-center justify-between text-[10px] text-on-surface-variant">
+                    <span>Metas vinculadas:</span>
+                    <span class="font-extrabold text-forest-dark">
+                      {linkedMilestoneItem.progress.completedGoalsCount} de {linkedMilestoneItem.progress.totalGoalsCount} concluídas
+                    </span>
+                  </div>
+                </div>
+              {/if}
+            </div>
+
+            <!-- Progresso Acumulado da Meta -->
+            <div class="pt-3">
+              <div class="flex items-center justify-between text-xs font-bold mb-1.5">
+                <span class="text-on-surface-variant">Progresso Acumulado</span>
+                <div class="flex items-center gap-2">
+                  <span class="text-forest-dark font-extrabold">{selectedGoalItem.progress.formattedProgress}</span>
+                  {#if goalRemainingMin > 0}
+                    <span class="text-[10px] px-1.5 py-0.2 bg-terracotta text-surface-bright rounded font-extrabold stamp-border-sm">
+                      FALTAM {goalRemainingMin} MIN
+                    </span>
+                  {:else}
+                    <span class="text-[10px] px-1.5 py-0.2 bg-forest-dark text-surface-bright rounded font-extrabold stamp-border-sm">
+                      100% CONCLUÍDA
+                    </span>
                   {/if}
                 </div>
               </div>
-            {/each}
+              <div class="w-full h-2.5 bg-surface-dim rounded-full overflow-hidden stamp-border-sm">
+                <div class="h-full bg-forest-dark transition-all duration-300" style="width: {selectedGoalItem.progress.percentage}%;"></div>
+              </div>
+            </div>
           </div>
+        {:else}
+          <!-- SELETOR MANUAL DE CATEGORIAS (quando nenhuma meta está selecionada) -->
+          <div class="mb-5">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs text-ink-black font-extrabold uppercase tracking-wider flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-[16px] text-forest-dark">folder_open</span>
+                CATEGORIA DE TRABALHO
+              </span>
+            </div>
 
-          <!-- Nova Categoria button -->
-          <button
-            type="button"
-            onclick={openNewCategoryModal}
-            class="btn-press w-full flex items-center justify-center gap-1.5 py-2 px-3 bg-surface-container-high hover:bg-surface-container-highest border border-dashed border-ink-black text-ink-black rounded-marrow text-xs font-bold uppercase transition-all brutal-shadow-sm cursor-pointer mb-3"
-          >
-            <span class="material-symbols-outlined text-[15px]">add</span>Nova Categoria de Trabalho
-          </button>
+            <div class="grid grid-cols-2 gap-2 mb-3">
+              {#each $categoryStore.categories as cat (cat.id)}
+                {@const isSelected = $categoryStore.selectedCategoryId === cat.id}
+                {@const todayTime = getCategoryTodayTime(cat.id)}
+                <div class="relative group">
+                  <button
+                    type="button"
+                    onclick={() => categoryStore.selectCategory(cat.id)}
+                    class="btn-press w-full flex flex-col justify-between p-2.5 rounded-marrow stamp-border text-left transition-transform cursor-pointer min-h-[64px] {isSelected ? 'bg-forest-dark text-surface-bright brutal-shadow -rotate-0.5 font-bold' : 'bg-surface-container text-on-surface brutal-shadow-sm hover:bg-surface-container-high'}"
+                  >
+                    <div class="flex items-center justify-between w-full">
+                      <div class="flex items-center gap-2">
+                        <span class="material-symbols-outlined text-[18px] {isSelected ? 'text-amber-gold' : 'text-forest-dark'}">{cat.icon}</span>
+                        <span class="text-xs font-bold tracking-tight uppercase leading-none truncate max-w-[100px]">{cat.name}</span>
+                      </div>
+                      {#if isSelected}
+                        <span class="text-[9px] bg-terracotta text-surface-bright px-1.5 py-0.2 rounded-full font-bold uppercase stamp-border shrink-0">ATIVO</span>
+                      {/if}
+                    </div>
+                    <div class="w-full text-right text-[10px] font-bold mt-1.5 {isSelected ? 'text-primary-fixed-dim' : 'text-paper-border'}">
+                      ⏱ {todayTime} hoje
+                    </div>
+                  </button>
 
-        </div>
+                  <!-- Subtle hover actions on category card -->
+                  <div class="absolute top-1.5 right-1.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity flex items-center gap-1 z-20">
+                    <button
+                      type="button"
+                      onclick={(e) => { e.stopPropagation(); openEditCategory(cat); }}
+                      class="w-5 h-5 rounded bg-surface-bright hover:bg-forest-dark hover:text-amber-gold text-forest-dark stamp-border flex items-center justify-center shadow-sm cursor-pointer"
+                      title="Editar Categoria"
+                    >
+                      <span class="material-symbols-outlined text-[12px]">edit</span>
+                    </button>
+                    {#if !cat.isDefault}
+                      <button
+                        type="button"
+                        onclick={(e) => { e.stopPropagation(); promptDeactivateCategory(cat); }}
+                        class="w-5 h-5 rounded bg-surface-bright hover:bg-terracotta hover:text-white text-forest-dark stamp-border flex items-center justify-center shadow-sm cursor-pointer"
+                        title="Desativar Categoria"
+                      >
+                        <span class="material-symbols-outlined text-[12px]">delete</span>
+                      </button>
+                    {/if}
+                  </div>
+                </div>
+              {/each}
+            </div>
 
-        <!-- 3. OBJECTIVE / NOTE INPUT -->
+            <!-- Nova Categoria button -->
+            <button
+              type="button"
+              onclick={openNewCategoryModal}
+              class="btn-press w-full flex items-center justify-center gap-1.5 py-2 px-3 bg-surface-container-high hover:bg-surface-container-highest border border-dashed border-ink-black text-ink-black rounded-marrow text-xs font-bold uppercase transition-all brutal-shadow-sm cursor-pointer mb-3"
+            >
+              <span class="material-symbols-outlined text-[15px]">add</span>Nova Categoria de Trabalho
+            </button>
+          </div>
+        {/if}
+
+        <!-- 1. DURATION SELECTOR -->
+        {#if selectedGoalItem && goalRemainingMin > 0}
+          <!-- DURAÇÃO VINCULADA À META -->
+          <div class="mb-5">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs text-ink-black font-extrabold uppercase tracking-wider flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-[16px] text-forest-dark">timer</span>
+                1. DURAÇÃO DO BLOCO (VINCULADO À META)
+              </span>
+              <span class="text-[10px] font-bold text-terracotta uppercase bg-secondary-fixed px-2 py-0.5 rounded-full stamp-border-sm">
+                TEMPO RESTANTE FIXO
+              </span>
+            </div>
+
+            <div class="p-3.5 bg-forest-dark text-surface-bright rounded-marrow stamp-border brutal-shadow flex items-center justify-between">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-lg bg-amber-gold text-forest-dark flex items-center justify-center font-black stamp-border">
+                  <span class="material-symbols-outlined text-[22px]">hourglass_bottom</span>
+                </div>
+                <div>
+                  <div class="flex items-center gap-2">
+                    <span class="text-xl font-extrabold tracking-tight">{goalRemainingMin} MINUTOS</span>
+                    <span class="text-[9px] font-bold uppercase px-1.5 py-0.2 bg-surface-bright text-forest-dark rounded stamp-border-sm">EXATO</span>
+                  </div>
+                  <p class="text-[11px] text-primary-fixed-dim font-medium">Tempo exato restante para atingir a meta hoje ({formatDurationHuman(selectedGoalItem.goal.targetDurationSec)} total)</p>
+                </div>
+              </div>
+              <div class="text-right shrink-0">
+                <span class="text-xs font-bold text-amber-gold block">100% AO CONCLUIR</span>
+                <span class="text-[10px] text-primary-fixed-dim">Sessão de fechamento</span>
+              </div>
+            </div>
+          </div>
+        {:else}
+          <!-- DURAÇÃO PADRÃO -->
+          <div class="mb-5">
+            <span class="block text-xs text-ink-black font-extrabold uppercase tracking-wider mb-2">
+              1. DURAÇÃO DO BLOCO
+            </span>
+            <div class="grid grid-cols-12 gap-2">
+              <button
+                type="button"
+                onclick={selectStandardDuration}
+                class="col-span-7 btn-press flex flex-col items-center justify-center py-2.5 px-3 rounded-marrow stamp-border transition-all cursor-pointer {!isCustomDurationActive ? 'bg-forest-dark text-surface-bright brutal-shadow -rotate-0.5' : 'bg-surface-container-high text-on-surface'}"
+              >
+                <span class="text-base font-bold tracking-tight">45 MIN</span>
+                <span class="text-[10px] font-bold tracking-wider uppercase {!isCustomDurationActive ? 'text-primary-fixed-dim' : 'text-paper-border'}">PADRÃO MARROW</span>
+              </button>
+
+              <div class="col-span-5 flex items-center justify-between p-2 bg-surface-container-high rounded-marrow stamp-border brutal-shadow-sm {isCustomDurationActive ? 'ring-2 ring-forest-dark' : ''}">
+                <button
+                  type="button"
+                  onclick={selectCustomDuration}
+                  class="flex flex-col pl-1.5 text-left flex-1"
+                >
+                  <span class="text-sm font-bold text-ink-black leading-none">{customDurationMin} MIN</span>
+                  <span class="text-[9px] text-on-surface-variant font-bold uppercase leading-tight mt-0.5">PERSONALIZADO</span>
+                </button>
+                <div class="flex flex-col gap-1 ml-1">
+                  <button
+                    type="button"
+                    onclick={incrementCustom}
+                    class="w-6 h-5 flex items-center justify-center bg-surface-container rounded stamp-border hover:bg-surface-bright active:translate-y-0.5 transition-all cursor-pointer"
+                  >
+                    <span class="material-symbols-outlined text-[14px] text-ink-black">arrow_drop_up</span>
+                  </button>
+                  <button
+                    type="button"
+                    onclick={decrementCustom}
+                    class="w-6 h-5 flex items-center justify-center bg-surface-container rounded stamp-border hover:bg-surface-bright active:translate-y-0.5 transition-all cursor-pointer"
+                  >
+                    <span class="material-symbols-outlined text-[14px] text-ink-black">arrow_drop_down</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        {/if}
+
+        <!-- 2. OBJECTIVE / NOTE INPUT -->
         <div class="mb-5">
           <label for="hub-mission-input" class="block text-xs text-ink-black font-extrabold uppercase tracking-wider mb-2">
-            3. REGISTRO DE ENTREGA DO BLOCO
+            2. REGISTRO DE ENTREGA DO BLOCO
           </label>
           <div class="bg-surface-container-low p-3 rounded-marrow stamp-border brutal-shadow-sm">
             <input
               id="hub-mission-input"
               type="text"
               bind:value={missionText}
-              placeholder="Ex.: Redigir reflexão semanal sem interrupções e sem alternar abas..."
+              placeholder={selectedGoalItem ? `Focar em: ${selectedGoalItem.goal.title}` : 'Ex.: Redigir reflexão semanal sem interrupções e sem alternar abas...'}
               class="w-full bg-transparent text-sm text-on-surface placeholder:text-paper-border outline-none font-medium"
             />
           </div>
@@ -956,13 +1464,14 @@
         >
           <span class="material-symbols-outlined text-[26px] text-amber-gold group-hover:rotate-12 transition-transform">alarm_on</span>
           <span class="text-lg font-bold uppercase tracking-tight text-surface-bright">
-            INICIAR CONCENTRAÇÃO
+            INICIAR CONCENTRAÇÃO ({selectedDurationMin} MIN)
           </span>
           <span class="text-xs bg-terracotta px-2.5 py-0.5 rounded-full text-surface-bright uppercase font-extrabold tracking-widest stamp-border">
             [HONK!]
           </span>
         </button>
       </div>
+      {/if}
     </section>
 
     <!-- ==========================================
@@ -1112,3 +1621,123 @@
   onConfirm={confirmAction}
   onClose={() => isConfirmModalOpen = false}
 />
+
+<svelte:window
+  onclick={closeContextMenu}
+  onkeydown={(e) => { if (e.key === 'Escape') closeContextMenu(); }}
+/>
+
+<!-- Context Menu Nativo (Clique Direito) -->
+{#if contextMenu.isOpen}
+  <div
+    class="fixed z-50 w-52 bg-surface-bright rounded-lg stamp-border brutal-shadow-lg p-1.5 flex flex-col gap-1 text-xs select-none"
+    style="left: {contextMenu.x}px; top: {contextMenu.y}px;"
+    onclick={(e) => e.stopPropagation()}
+    onkeydown={(e) => e.stopPropagation()}
+    role="menu"
+    tabindex="-1"
+  >
+    {#if contextMenu.type === 'GOAL' && contextMenu.targetGoal}
+      {@const targetItem = $goalStore.goalsWithProgress.find(g => g.goal.id === contextMenu.targetGoal?.id)}
+      {@const isTargetCompleted = targetItem ? targetItem.progress.isCompleted : contextMenu.targetGoal.status === 'COMPLETED'}
+      <button
+        type="button"
+        onclick={() => {
+          if (contextMenu.targetGoal) toggleGoalSelection(contextMenu.targetGoal.id);
+          closeContextMenu();
+        }}
+        class="w-full flex items-center justify-between px-2.5 py-1.5 rounded hover:bg-surface-container font-bold text-left cursor-pointer transition-colors"
+      >
+        <span>{$goalStore.selectedGoalId === contextMenu.targetGoal.id ? 'Desmarcar Alvo' : 'Definir como Alvo'}</span>
+        <span class="material-symbols-outlined text-[15px] text-terracotta">target</span>
+      </button>
+      <button
+        type="button"
+        onclick={async () => {
+          if (contextMenu.targetGoal) {
+            await goalStore.toggleGoalStatus(contextMenu.targetGoal.id);
+          }
+          closeContextMenu();
+        }}
+        class="w-full flex items-center justify-between px-2.5 py-1.5 rounded hover:bg-surface-container font-bold text-left cursor-pointer transition-colors"
+      >
+        <span>{isTargetCompleted ? 'Reabrir Meta' : 'Concluir Meta'}</span>
+        <span class="material-symbols-outlined text-[15px] text-forest-container">check_circle</span>
+      </button>
+      <button
+        type="button"
+        onclick={() => {
+          if (contextMenu.targetGoal) openEditGoal(contextMenu.targetGoal);
+          closeContextMenu();
+        }}
+        class="w-full flex items-center justify-between px-2.5 py-1.5 rounded hover:bg-surface-container font-bold text-left cursor-pointer transition-colors"
+      >
+        <span>Editar Meta</span>
+        <span class="material-symbols-outlined text-[15px] text-forest-dark">edit</span>
+      </button>
+      <div class="border-t border-ink-black/20 my-0.5"></div>
+      <button
+        type="button"
+        onclick={() => {
+          if (contextMenu.targetGoal) promptDeactivateGoal(contextMenu.targetGoal);
+          closeContextMenu();
+        }}
+        class="w-full flex items-center justify-between px-2.5 py-1.5 rounded hover:bg-error/15 text-error font-bold text-left cursor-pointer transition-colors"
+      >
+        <span>Desativar Meta</span>
+        <span class="material-symbols-outlined text-[15px]">delete</span>
+      </button>
+    {:else if contextMenu.type === 'MILESTONE' && contextMenu.targetMilestone}
+      <button
+        type="button"
+        onclick={() => {
+          if (contextMenu.targetMilestone) openNewGoalForMilestone(contextMenu.targetMilestone.id);
+          closeContextMenu();
+        }}
+        class="w-full flex items-center justify-between px-2.5 py-1.5 rounded hover:bg-surface-container font-bold text-left cursor-pointer transition-colors"
+      >
+        <span>+ Vincular Meta</span>
+        <span class="material-symbols-outlined text-[15px] text-amber-gold">add_task</span>
+      </button>
+      <button
+        type="button"
+        onclick={() => {
+          if (contextMenu.targetMilestone) openEditMilestone(contextMenu.targetMilestone);
+          closeContextMenu();
+        }}
+        class="w-full flex items-center justify-between px-2.5 py-1.5 rounded hover:bg-surface-container font-bold text-left cursor-pointer transition-colors"
+      >
+        <span>Editar Marco</span>
+        <span class="material-symbols-outlined text-[15px] text-forest-dark">edit</span>
+      </button>
+      <button
+        type="button"
+        onclick={() => {
+          if (contextMenu.targetMilestone) {
+            handleMilestoneStatusChange(
+              contextMenu.targetMilestone.id,
+              contextMenu.targetMilestone.status === 'ACTIVE' ? 'COMPLETED' : 'ACTIVE'
+            );
+          }
+          closeContextMenu();
+        }}
+        class="w-full flex items-center justify-between px-2.5 py-1.5 rounded hover:bg-surface-container font-bold text-left cursor-pointer transition-colors"
+      >
+        <span>{contextMenu.targetMilestone.status === 'ACTIVE' ? 'Concluir Marco' : 'Reativar Marco'}</span>
+        <span class="material-symbols-outlined text-[15px] text-forest-container">check_circle</span>
+      </button>
+      <div class="border-t border-ink-black/20 my-0.5"></div>
+      <button
+        type="button"
+        onclick={() => {
+          if (contextMenu.targetMilestone) promptDeactivateMilestone(contextMenu.targetMilestone);
+          closeContextMenu();
+        }}
+        class="w-full flex items-center justify-between px-2.5 py-1.5 rounded hover:bg-error/15 text-error font-bold text-left cursor-pointer transition-colors"
+      >
+        <span>Desativar Marco</span>
+        <span class="material-symbols-outlined text-[15px]">delete</span>
+      </button>
+    {/if}
+  </div>
+{/if}

@@ -20,11 +20,11 @@ export default {
         'on-background': '#1c1c17',
 
         // Forest Pine Greens (Primary)
-        'forest-dark': '#0d3721',
-        'forest-container': '#264e36',
+        'forest-dark': '#13542e',
+        'forest-container': '#1c6b3c',
         'forest-light': '#93bea0',
-        primary: '#0d3721',
-        'primary-container': '#264e36',
+        primary: '#13542e',
+        'primary-container': '#1c6b3c',
         'primary-fixed': '#c0edcc',
         'primary-fixed-dim': '#a5d1b1',
         'on-primary': '#ffffff',
@@ -32,10 +32,10 @@ export default {
         'on-primary-fixed': '#002110',
 
         // Terracotta / Burnt Orange (Secondary)
-        terracotta: '#9b4511',
-        'terracotta-dark': '#712c00',
+        terracotta: '#c04b12',
+        'terracotta-dark': '#8a3106',
         'terracotta-container': '#fe9258',
-        secondary: '#9b4511',
+        secondary: '#c04b12',
         'secondary-container': '#fe9258',
         'secondary-fixed': '#ffdbcb',
         'secondary-fixed-dim': '#ffb692',
@@ -43,17 +43,17 @@ export default {
         'on-secondary-fixed': '#341100',
 
         // Amber Gold / Washi Tape (Tertiary)
-        'amber-gold': '#e8a928',
+        'amber-gold': '#f2a900',
         'amber-container': '#5e4100',
         tertiary: '#422c00',
         'tertiary-container': '#5e4100',
         'tertiary-fixed': '#ffdeaa',
         'tertiary-fixed-dim': '#fdbb3b',
         'on-tertiary': '#ffffff',
-        'on-tertiary-container': '#e8a928',
+        'on-tertiary-container': '#f2a900',
 
         // Inks & Outlines
-        'ink-black': '#1c1c17',
+        'ink-black': '#181816',
         'paper-border': '#717972',
         'paper-border-variant': '#c1c8c0',
         outline: '#717972',
@@ -61,10 +61,12 @@ export default {
         error: '#ba1a1a',
       },
       fontFamily: {
-        sans: ["'Clash Display'", '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
-        display: ["'Clash Display'", 'sans-serif'],
+        sans: ["'Plus Jakarta Sans'", "'Clash Display'", '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+        display: ["'Clash Display'", "'Plus Jakarta Sans'", 'sans-serif'],
         headline: ["'Clash Display'", 'sans-serif'],
-        body: ["'Clash Display'", 'sans-serif'],
+        body: ["'Plus Jakarta Sans'", 'sans-serif'],
+        jakarta: ["'Plus Jakarta Sans'", 'sans-serif'],
+        clash: ["'Clash Display'", 'sans-serif'],
         mono: ['"JetBrains Mono"', 'monospace'],
       },
       borderRadius: {
