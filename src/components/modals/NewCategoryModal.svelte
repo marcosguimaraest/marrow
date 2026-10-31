@@ -8,8 +8,13 @@
 
   let name: string = '';
   let selectedIcon: string = 'folder';
+  let isSubmitting: boolean = false;
+  let errorMessage: string | null = null;
+  let wasOpen: boolean = false;
 
-  $: if (isOpen) {
+  function initForm() {
+    errorMessage = null;
+    isSubmitting = false;
     if (categoryToEdit) {
       name = categoryToEdit.name;
       selectedIcon = categoryToEdit.icon;
@@ -17,6 +22,15 @@
       name = '';
       selectedIcon = 'folder';
     }
+  }
+
+  $: if (isOpen) {
+    if (!wasOpen) {
+      initForm();
+      wasOpen = true;
+    }
+  } else {
+    wasOpen = false;
   }
 
   const iconOptions = [
@@ -38,22 +52,33 @@
   ];
 
   async function handleSave() {
-    if (!name.trim()) return;
+    if (!name.trim() || isSubmitting) return;
 
-    if (categoryToEdit) {
-      await categoryStore.updateCategory(categoryToEdit.id, {
-        name: name.trim(),
-        icon: selectedIcon,
-      });
-    } else {
-      await categoryStore.createCategory({
-        name: name.trim(),
-        icon: selectedIcon,
-      });
+    isSubmitting = true;
+    errorMessage = null;
+
+    try {
+      if (categoryToEdit) {
+        await categoryStore.updateCategory(categoryToEdit.id, {
+          name: name.trim(),
+          icon: selectedIcon,
+        });
+      } else {
+        await categoryStore.createCategory({
+          name: name.trim(),
+          icon: selectedIcon,
+        });
+      }
+
+      name = '';
+      wasOpen = false;
+      onClose();
+    } catch (err) {
+      console.error('Falha ao salvar categoria:', err);
+      errorMessage = 'Não foi possível salvar a categoria. Tente novamente.';
+    } finally {
+      isSubmitting = false;
     }
-
-    name = '';
-    onClose();
   }
 </script>
 
@@ -119,25 +144,32 @@
         </div>
       </div>
 
+      {#if errorMessage}
+        <div class="px-3 py-2 rounded-lg bg-terracotta/15 border border-terracotta text-terracotta text-xs font-semibold">
+          {errorMessage}
+        </div>
+      {/if}
+
       <!-- Actions -->
       <div class="pt-3 border-t-2 border-ink-black/15 flex items-center justify-end gap-2.5">
         <button
           type="button"
           onclick={onClose}
-          class="btn-press px-4 py-2 rounded-lg stamp-border text-xs font-bold uppercase text-on-surface-variant hover:bg-surface-container cursor-pointer"
+          disabled={isSubmitting}
+          class="btn-press px-4 py-2 rounded-lg stamp-border text-xs font-bold uppercase text-on-surface-variant hover:bg-surface-container disabled:opacity-50 cursor-pointer"
         >
           Cancelar
         </button>
         <button
           type="button"
           onclick={handleSave}
-          disabled={!name.trim()}
+          disabled={!name.trim() || isSubmitting}
           class="btn-press px-5 py-2 rounded-lg bg-forest-dark hover:bg-forest-container disabled:opacity-50 text-surface-bright stamp-border brutal-shadow text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
         >
           <span class="material-symbols-outlined text-[16px] text-amber-gold">
-            {categoryToEdit ? 'check_circle' : 'add_circle'}
+            {isSubmitting ? 'hourglass_top' : (categoryToEdit ? 'check_circle' : 'add_circle')}
           </span>
-          {categoryToEdit ? 'Salvar Alterações' : 'Criar Categoria'}
+          {isSubmitting ? 'Salvando...' : (categoryToEdit ? 'Salvar Alterações' : 'Criar Categoria')}
         </button>
       </div>
     </div>

@@ -44,3 +44,4 @@ Stack principal: **Tauri 2 + Vite + Svelte (TypeScript)**.
 - **Desacoplamento de UI:** O usuário possui design próprio pronto. Mantenha a lógica de estado, timers e serviços totalmente isolados da casca visual (headless / composable stores).
 - **Notificações:** Usar API nativa de notificações do Windows via plugin do Tauri (`@tauri-apps/plugin-notification`).
 - **Modo Widget:** Janela com suporte a modo widget (compacto, sempre visível/área separada) e modo expandido.
+- **Ciclo de Vida em Modais (Svelte 5):** Nunca declare `$: wasOpen = isOpen` separadamente de condicionais reativas (o compilador reordena topologicamente e quebra a inicialização). Isole guards de abertura sempre dentro de um bloco único: `$: if (isOpen) { if (!wasOpen) { initForm(); wasOpen = true; } } else { wasOpen = false; }`.

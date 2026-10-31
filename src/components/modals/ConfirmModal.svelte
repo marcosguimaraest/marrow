@@ -62,9 +62,12 @@
           </button>
           <button
             type="button"
-            onclick={() => {
-              onConfirm();
-              onClose();
+            onclick={async () => {
+              try {
+                await onConfirm();
+              } finally {
+                onClose();
+              }
             }}
             class="btn-press px-5 py-2 rounded-lg {isDestructive ? 'bg-terracotta hover:bg-terracotta-dark' : 'bg-forest-dark hover:bg-forest-container'} text-surface-bright stamp-border brutal-shadow text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
           >

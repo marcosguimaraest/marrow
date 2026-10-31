@@ -1,6 +1,6 @@
 <script lang="ts">
   import { categoryStore, milestoneStore } from '../../stores';
-  import type { Milestone, MilestoneStatus } from '../../domain/milestone';
+  import type { Milestone, MilestoneStatus, MilestoneColorTheme } from '../../domain/milestone';
 
   export let isOpen: boolean = false;
   export let milestoneToEdit: Milestone | null = null;
@@ -10,11 +10,13 @@
   let description: string = '';
   let selectedCategoryId: string | null = null;
   let targetDate: string = '';
+  let selectedColorTheme: MilestoneColorTheme = 'FOREST';
   let selectedStatus: MilestoneStatus = 'ACTIVE';
   let isSubmitting: boolean = false;
   let errorMessage: string | null = null;
+  let wasOpen: boolean = false;
 
-  $: if (isOpen) {
+  function initForm() {
     errorMessage = null;
     isSubmitting = false;
     if (milestoneToEdit) {
@@ -22,14 +24,25 @@
       description = milestoneToEdit.description || '';
       selectedCategoryId = milestoneToEdit.categoryId || null;
       targetDate = milestoneToEdit.targetDate || '';
+      selectedColorTheme = milestoneToEdit.colorTheme || 'FOREST';
       selectedStatus = milestoneToEdit.status;
     } else {
       title = '';
       description = '';
       selectedCategoryId = $categoryStore.selectedCategoryId || null;
       targetDate = '';
+      selectedColorTheme = 'FOREST';
       selectedStatus = 'ACTIVE';
     }
+  }
+
+  $: if (isOpen) {
+    if (!wasOpen) {
+      initForm();
+      wasOpen = true;
+    }
+  } else {
+    wasOpen = false;
   }
 
   async function handleSave() {
@@ -42,27 +55,26 @@
       if (milestoneToEdit) {
         await milestoneStore.updateMilestone(milestoneToEdit.id, {
           title: title.trim(),
-          description: description.trim() || undefined,
-          categoryId: selectedCategoryId || undefined,
-          targetDate: targetDate.trim() || undefined,
+          description: description.trim() ? description.trim() : null,
+          categoryId: selectedCategoryId ?? null,
+          targetDate: targetDate.trim() ? targetDate.trim() : null,
+          colorTheme: selectedColorTheme,
           status: selectedStatus,
         });
-
-        if (selectedStatus !== milestoneToEdit.status) {
-          await milestoneStore.updateStatus(milestoneToEdit.id, selectedStatus);
-        }
       } else {
         await milestoneStore.createMilestone({
           title: title.trim(),
           description: description.trim() || undefined,
           categoryId: selectedCategoryId || undefined,
           targetDate: targetDate.trim() || undefined,
+          colorTheme: selectedColorTheme,
         });
       }
 
       title = '';
       description = '';
       targetDate = '';
+      wasOpen = false;
       onClose();
     } catch (err) {
       console.error('Falha ao salvar milestone:', err);
@@ -169,6 +181,47 @@
             bind:value={targetDate}
             class="w-full bg-surface-container-low p-2.5 rounded-lg stamp-border text-sm text-ink-black outline-none font-medium focus:bg-surface-bright transition-all"
           />
+        </div>
+
+        <!-- 5. Paleta de Cor Recomendada -->
+        <div>
+          <span class="block text-xs font-bold uppercase tracking-wider text-forest-dark mb-1.5">
+            5. Paleta de Cor Recomendada
+          </span>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <button
+              type="button"
+              onclick={() => selectedColorTheme = 'FOREST'}
+              class="btn-press flex items-center gap-2 p-2 rounded-lg text-left stamp-border transition-all {selectedColorTheme === 'FOREST' ? 'bg-forest-dark text-surface-bright brutal-shadow-sm font-bold ring-2 ring-forest-dark' : 'bg-surface-container text-on-surface hover:bg-surface-container-high'}"
+            >
+              <span class="w-4 h-4 rounded-full bg-[#13542e] border border-ink-black shrink-0"></span>
+              <span class="text-xs truncate">Floresta</span>
+            </button>
+            <button
+              type="button"
+              onclick={() => selectedColorTheme = 'AMBER'}
+              class="btn-press flex items-center gap-2 p-2 rounded-lg text-left stamp-border transition-all {selectedColorTheme === 'AMBER' ? 'bg-amber-gold text-ink-black brutal-shadow-sm font-bold ring-2 ring-ink-black' : 'bg-surface-container text-on-surface hover:bg-surface-container-high'}"
+            >
+              <span class="w-4 h-4 rounded-full bg-[#f2a900] border border-ink-black shrink-0"></span>
+              <span class="text-xs truncate">Âmbar</span>
+            </button>
+            <button
+              type="button"
+              onclick={() => selectedColorTheme = 'TERRACOTTA'}
+              class="btn-press flex items-center gap-2 p-2 rounded-lg text-left stamp-border transition-all {selectedColorTheme === 'TERRACOTTA' ? 'bg-terracotta text-surface-bright brutal-shadow-sm font-bold ring-2 ring-terracotta' : 'bg-surface-container text-on-surface hover:bg-surface-container-high'}"
+            >
+              <span class="w-4 h-4 rounded-full bg-[#c04b12] border border-ink-black shrink-0"></span>
+              <span class="text-xs truncate">Terracota</span>
+            </button>
+            <button
+              type="button"
+              onclick={() => selectedColorTheme = 'INK'}
+              class="btn-press flex items-center gap-2 p-2 rounded-lg text-left stamp-border transition-all {selectedColorTheme === 'INK' ? 'bg-ink-black text-surface-bright brutal-shadow-sm font-bold ring-2 ring-ink-black' : 'bg-surface-container text-on-surface hover:bg-surface-container-high'}"
+            >
+              <span class="w-4 h-4 rounded-full bg-[#181816] border border-ink-black shrink-0"></span>
+              <span class="text-xs truncate">Nanquim</span>
+            </button>
+          </div>
         </div>
 
         <!-- 5. Estado do Milestone (apenas na edição) -->
