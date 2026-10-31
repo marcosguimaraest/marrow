@@ -90,4 +90,20 @@ describe('WindowManager and PiP Positioning (TDD)', () => {
     expect(manager.isWidgetVisible).toBe(false);
     expect(manager.isMainVisible).toBe(true);
   });
+
+  it('allows concurrent main and widget visibility when keepMain or keepWidget is true', async () => {
+    const manager = new InMemoryWindowManager();
+    expect(manager.isWidgetVisible).toBe(false);
+    expect(manager.isMainVisible).toBe(true);
+
+    // Open widget while keeping main visible
+    await manager.showWidget(true);
+    expect(manager.isWidgetVisible).toBe(true);
+    expect(manager.isMainVisible).toBe(true);
+
+    // Expand main while keeping widget visible
+    await manager.expandFromWidget(true);
+    expect(manager.isWidgetVisible).toBe(true);
+    expect(manager.isMainVisible).toBe(true);
+  });
 });

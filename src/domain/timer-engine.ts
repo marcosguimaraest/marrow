@@ -80,6 +80,13 @@ export class TimerEngine {
     this._elapsedSec = 0;
   }
 
+  public destroy(): void {
+    this.clearInterval();
+    this._status = 'IDLE';
+    this._onTick = undefined;
+    this._onComplete = undefined;
+  }
+
   private startInterval(): void {
     this.clearInterval();
     this._intervalId = setInterval(() => {

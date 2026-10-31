@@ -204,4 +204,41 @@ describe('SessionService (TDD)', () => {
     const resumed = await defaultService.resumeInterruptedSession(session.id);
     expect(resumed.status).toBe('RUNNING');
   });
+
+  it('should cleanly stop previous timer and pause intervals if startSession is called while another session is running', async () => {
+    // Start session 1
+    const s1 = await sessionService.startSession({
+      mission: 'Primeira Sessão',
+      territory: 'TRABALHO_PROFUNDO',
+      plannedDurationSec: 1000,
+    });
+
+    vi.advanceTimersByTime(5000); // 5s elapsed
+    expect(sessionService.activeSession?.id).toBe(s1.id);
+    expect(sessionService.activeSession?.actualFocusSec).toBe(5);
+
+    let tickCount = 0;
+    sessionService.subscribe(() => {
+      tickCount++;
+    });
+
+    // Start session 2 without manually closing session 1
+    const s2 = await sessionService.startSession({
+      mission: 'Segunda Sessão',
+      territory: 'CRIACAO_BRUTA',
+      plannedDurationSec: 500,
+    });
+
+    expect(sessionService.activeSession?.id).toBe(s2.id);
+    expect(sessionService.activeSession?.mission).toBe('Segunda Sessão');
+    expect(sessionService.activeSession?.actualFocusSec).toBe(0);
+
+    tickCount = 0;
+    vi.advanceTimersByTime(3000); // 3s elapsed
+
+    // If session 1 timer was not killed, tickCount would be double (6 notifications instead of 3)
+    expect(tickCount).toBe(3);
+    expect(sessionService.activeSession?.actualFocusSec).toBe(3);
+    expect(sessionService.focusRemainingSec).toBe(497);
+  });
 });

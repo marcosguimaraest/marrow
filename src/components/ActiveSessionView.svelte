@@ -70,6 +70,7 @@
         type="button"
         onclick={() => windowStore.toHub()}
         class="btn-press text-xs font-bold text-forest-dark hover:text-ink-black flex items-center gap-1.5 bg-surface-container px-3 py-1.5 rounded-lg stamp-border brutal-shadow-sm cursor-pointer"
+        title="Voltar ao Hub Inicial (a sessão permanece ativa em segundo plano)"
       >
         <span class="material-symbols-outlined text-[16px]">arrow_back</span>
         <span>HUB INICIAL</span>

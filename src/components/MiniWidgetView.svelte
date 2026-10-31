@@ -10,11 +10,6 @@
   } from '../stores';
   import { formatDurationMinutesSeconds } from '../domain/daily-stats';
 
-  let isPillMinimized: boolean = false;
-
-  $: alwaysOnTopStore = windowStore.alwaysOnTop;
-  $: isPinned = $alwaysOnTopStore;
-
   $: session = $widgetSessionStore.activeSession ?? $sessionStore.activeSession;
   $: focusRemaining = $widgetSessionStore.focusRemainingSec || $sessionStore.focusRemainingSec;
   $: isPaused = $widgetSessionStore.isPaused ?? $sessionStore.isPaused;
@@ -33,7 +28,7 @@
 
   // Redireciona automaticamente ao Hub caso a sessão seja concluída ou não haja sessão ativa
   $: if (!session) {
-    windowStore.toHub();
+    windowStore.toHub(false);
   }
 
   function handleDefinedPause(min: number) {
@@ -57,7 +52,7 @@
     await dailyStatsStore.refresh();
     await goalStore.refresh();
     await milestoneStore.refresh();
-    await windowStore.toHub();
+    await windowStore.toHub(false);
   }
 
   async function handleStop() {
@@ -66,23 +61,14 @@
     await dailyStatsStore.refresh();
     await goalStore.refresh();
     await milestoneStore.refresh();
-    await windowStore.toHub();
-  }
-
-  async function handleTogglePin() {
-    await windowStore.toggleAlwaysOnTop();
-  }
-
-  async function handleTogglePill() {
-    isPillMinimized = !isPillMinimized;
-    await windowStore.setWidgetPillMode(isPillMinimized);
+    await windowStore.toHub(false);
   }
 
   async function handleExpand() {
     if (session) {
       await windowStore.toActiveSession();
     } else {
-      await windowStore.toHub();
+      await windowStore.toHub(false);
     }
   }
 
@@ -91,77 +77,48 @@
   }
 </script>
 
-<!-- Marrow Dedicated Secondary Window (Analog Brutalism Picture-in-Picture) -->
+<!-- Marrow Dedicated Secondary Window (Analog Brutalism Picture-in-Picture Card) -->
 <div class="w-full h-full p-1 select-none font-sans antialiased bg-transparent flex flex-col">
   <div class="w-full h-full overflow-hidden rounded-[18px] bg-surface-bright border-2 border-ink-black flex flex-col justify-between shadow-xl">
-    <!-- Window Header / Drag Handle -->
+    <!-- Seamless Card Header / Drag Region -->
     <div
       data-tauri-drag-region
-      class="bg-surface-container-high px-3 py-2 border-b-2 border-ink-black flex items-center justify-between cursor-move shrink-0"
+      class="px-3 pt-2.5 pb-1 flex items-center justify-between cursor-move shrink-0"
     >
-    <div class="flex items-center gap-2">
-      <!-- Pin / Always on Top Toggle Button -->
-      <button
-        type="button"
-        onclick={handleTogglePin}
-        class="w-6 h-6 rounded {isPinned ? 'bg-forest-dark text-amber-gold' : 'bg-surface-container text-paper-border hover:text-forest-dark'} flex items-center justify-center font-bold text-xs stamp-border btn-press transition-all cursor-pointer"
-        title={isPinned ? 'Always on Top: ATIVO (Clique para desfixar)' : 'Always on Top: INATIVO (Clique para fixar no topo)'}
-      >
-        <span class="material-symbols-outlined text-[14px]">push_pin</span>
-      </button>
-
-      <span class="font-bold text-[11px] tracking-tight text-forest-dark uppercase">MARROW OVERLAY</span>
-    </div>
-
-    <div class="flex items-center gap-1.5">
-      <span class="text-[9px] font-bold uppercase tracking-wider bg-forest-dark text-primary-fixed px-2 py-0.5 rounded-full stamp-border flex items-center gap-1">
-        <span class="w-1.5 h-1.5 rounded-full {isPaused ? 'bg-amber-gold animate-bounce' : 'bg-primary-fixed animate-pulse'}"></span>
-        {isPaused ? 'PAUSA' : 'ONLINE'}
-      </span>
-
-      <!-- Expand to Full App -->
+      <!-- Expand / Return to Main Window Button -->
       <button
         type="button"
         onclick={handleExpand}
-        class="w-6 h-6 rounded bg-surface-container hover:bg-surface-container-highest stamp-border flex items-center justify-center text-forest-dark btn-press transition-all cursor-pointer"
-        title="Expandir para Janela Cheia"
+        class="w-7 h-7 rounded-md hover:bg-surface-container flex items-center justify-center text-forest-dark transition-colors cursor-pointer"
+        title="Voltar para a janela principal"
       >
-        <span class="material-symbols-outlined text-[14px]">open_in_full</span>
+        <span class="material-symbols-outlined text-[18px]">open_in_full</span>
       </button>
 
-      <!-- Toggle Pill Collapse -->
-      <button
-        type="button"
-        onclick={handleTogglePill}
-        class="w-6 h-6 rounded bg-surface-container hover:bg-surface-container-highest stamp-border flex items-center justify-center text-forest-dark btn-press transition-all cursor-pointer"
-        title={isPillMinimized ? 'Expandir Widget' : 'Recolher para Modo Pílula'}
-      >
-        <span class="material-symbols-outlined text-[15px]">{isPillMinimized ? 'expand_more' : 'remove'}</span>
-      </button>
+      <!-- Centered Contextual Title -->
+      <div data-tauri-drag-region class="flex items-center gap-1.5 cursor-move">
+        <span class="w-1.5 h-1.5 rounded-full {isPaused ? 'bg-amber-gold animate-bounce' : 'bg-forest-dark animate-pulse'}"></span>
+        <span class="text-[11px] font-extrabold uppercase tracking-wider text-forest-dark truncate max-w-[200px]">
+          {activeCategory ? activeCategory.name : 'Sessão de Concentração'}
+        </span>
+      </div>
 
       <!-- Close / Hide to Background Button -->
       <button
         type="button"
         onclick={handleClose}
-        class="w-6 h-6 rounded bg-surface-container hover:bg-terracotta/20 stamp-border flex items-center justify-center text-forest-dark hover:text-terracotta btn-press transition-all cursor-pointer"
-        title="Ocultar Widget (Sessão continua ativa em segundo plano)"
+        class="w-7 h-7 rounded-md hover:bg-terracotta/20 hover:text-terracotta flex items-center justify-center text-forest-dark transition-colors cursor-pointer"
+        title="Fechar (mantém a sessão ativa no fundo)"
       >
-        <span class="material-symbols-outlined text-[15px]">close</span>
+        <span class="material-symbols-outlined text-[18px]">close</span>
       </button>
     </div>
-  </div>
 
-  {#if !isPillMinimized}
-    <!-- Expanded Widget Body (420x380 viewport) -->
-    <div class="p-3.5 space-y-3 flex-1 flex flex-col justify-between overflow-hidden">
+    <!-- Card Body -->
+    <div class="px-3.5 pb-3 pt-0.5 space-y-2.5 flex-1 flex flex-col justify-between overflow-hidden">
       <!-- Active Mission Context -->
       <div class="flex items-center justify-between gap-2 shrink-0">
         <div class="flex-1 min-w-0">
-          <div class="flex items-center gap-1.5 mb-1">
-            <span class="text-[9px] font-extrabold bg-amber-container text-amber-gold px-2 py-0.5 rounded-full uppercase tracking-wider">
-              {activeCategory ? activeCategory.name : 'GERAL'}
-            </span>
-          </div>
           <h4 class="text-[13px] font-bold text-forest-dark tracking-tight leading-tight truncate">
             {session?.mission || 'Nenhum bloco ativo no momento'}
           </h4>
@@ -175,7 +132,7 @@
           <span>{isPaused ? 'Tempo Pausado' : 'Restante'}</span>
         </div>
 
-        <div class="text-4xl font-extrabold text-forest-dark tracking-tighter leading-none my-1.5 tabular-nums">
+        <div class="text-4xl font-extrabold text-forest-dark tracking-tighter leading-none my-1 tabular-nums">
           {#if isPaused}
             {pauseMode === 'defined' ? formatDurationMinutesSeconds(pauseRemaining) : formatDurationMinutesSeconds(pauseElapsed)}
           {:else}
@@ -184,7 +141,7 @@
         </div>
 
         <!-- 12-block segmented gauge bar -->
-        <div class="w-full my-2">
+        <div class="w-full my-1.5">
           <div class="grid grid-cols-12 gap-1">
             {#each Array(12) as _, i}
               {@const isFilled = i < filledBlocksCount}
@@ -204,7 +161,7 @@
       </div>
 
       <!-- Quick Pause Presets -->
-      <div class="space-y-1.5 shrink-0">
+      <div class="space-y-1 shrink-0">
         <div class="flex items-center justify-between">
           <span class="text-[9px] font-extrabold uppercase tracking-wider text-forest-dark flex items-center gap-1">
             <span class="material-symbols-outlined text-[13px] text-terracotta">coffee</span>
@@ -234,21 +191,21 @@
           <button
             type="button"
             onclick={() => handleDefinedPause(5)}
-            class="btn-press py-2 px-2 bg-surface-container hover:bg-surface-container-highest rounded-md stamp-border text-[10px] font-bold text-forest-dark text-center leading-tight transition-all cursor-pointer"
+            class="btn-press py-1.5 px-2 bg-surface-container hover:bg-surface-container-highest rounded-md stamp-border text-[10px] font-bold text-forest-dark text-center leading-tight transition-all cursor-pointer"
           >
             +5m Café
           </button>
           <button
             type="button"
             onclick={() => handleDefinedPause(10)}
-            class="btn-press py-2 px-2 bg-surface-container hover:bg-surface-container-highest rounded-md stamp-border text-[10px] font-bold text-forest-dark text-center leading-tight transition-all cursor-pointer"
+            class="btn-press py-1.5 px-2 bg-surface-container hover:bg-surface-container-highest rounded-md stamp-border text-[10px] font-bold text-forest-dark text-center leading-tight transition-all cursor-pointer"
           >
             +10m Respirar
           </button>
           <button
             type="button"
             onclick={() => handleDefinedPause(15)}
-            class="btn-press py-2 px-2 bg-surface-container hover:bg-surface-container-highest rounded-md stamp-border text-[10px] font-bold text-forest-dark text-center leading-tight transition-all cursor-pointer"
+            class="btn-press py-1.5 px-2 bg-surface-container hover:bg-surface-container-highest rounded-md stamp-border text-[10px] font-bold text-forest-dark text-center leading-tight transition-all cursor-pointer"
           >
             +15m Alongar
           </button>
@@ -276,28 +233,5 @@
         </button>
       </div>
     </div>
-  {:else}
-    <!-- Minimized Pill View -->
-    <div class="px-3 py-1.5 flex items-center justify-between gap-2 bg-surface-bright flex-1">
-      <div class="flex items-center gap-2">
-        <span class="w-2 h-2 rounded-full {isPaused ? 'bg-amber-gold animate-bounce' : 'bg-forest-dark animate-pulse'}"></span>
-        <span class="text-xs font-black text-forest-dark tracking-tight tabular-nums">
-          {formatDurationMinutesSeconds(focusRemaining)}
-        </span>
-        <span class="text-[9px] font-bold text-terracotta uppercase truncate max-w-[130px]">
-          • {activeCategory ? activeCategory.name : 'Marrow'}
-        </span>
-      </div>
-
-      <button
-        type="button"
-        onclick={handleSeal}
-        class="btn-press py-1 px-2.5 bg-forest-dark text-surface-bright rounded stamp-border text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 cursor-pointer"
-      >
-        <span class="material-symbols-outlined text-[12px] text-amber-gold">check</span>
-        HONK!
-      </button>
-    </div>
-  {/if}
   </div>
 </div>

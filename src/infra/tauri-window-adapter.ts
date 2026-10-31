@@ -1,8 +1,8 @@
 import type { IWindowManager, WidgetPosition } from '../domain/window-manager';
 export type { IWindowManager, WidgetPosition } from '../domain/window-manager';
 
-export const WIDGET_WIDTH = 420;
-export const WIDGET_HEIGHT = 380;
+export const WIDGET_WIDTH = 380;
+export const WIDGET_HEIGHT = 340;
 export const WIDGET_PILL_HEIGHT = 56;
 export const WIDGET_MARGIN = 20;
 
@@ -41,17 +41,21 @@ export class InMemoryWindowManager implements IWindowManager {
     }
   }
 
-  async showWidget(): Promise<void> {
+  async showWidget(keepMain: boolean = false): Promise<void> {
     this.isWidgetVisible = true;
-    this.isMainVisible = false;
+    if (!keepMain) {
+      this.isMainVisible = false;
+    }
   }
 
   async hideWidget(): Promise<void> {
     this.isWidgetVisible = false;
   }
 
-  async expandFromWidget(): Promise<void> {
-    this.isWidgetVisible = false;
+  async expandFromWidget(keepWidget: boolean = false): Promise<void> {
+    if (!keepWidget) {
+      this.isWidgetVisible = false;
+    }
     this.isMainVisible = true;
   }
 
@@ -199,12 +203,12 @@ export class TauriWindowManager implements IWindowManager {
     return nextVal;
   }
 
-  async showWidget(): Promise<void> {
+  async showWidget(keepMain: boolean = false): Promise<void> {
     if (this.isTauri) {
-      // 1. Substituição atômica via Rust (oculta main e exibe widget instantaneamente)
+      // 1. Substituição atômica via Rust (oculta main se keepMain for falso, e exibe widget)
       try {
         const { invoke } = await import('@tauri-apps/api/core');
-        await invoke('show_widget_window');
+        await invoke('show_widget_window', { keepMain });
       } catch (err) {
         console.warn('show_widget_window invoke fallback:', err);
       }
@@ -249,7 +253,7 @@ export class TauriWindowManager implements IWindowManager {
           } catch {}
         }
 
-        if (mainWin) {
+        if (mainWin && !keepMain) {
           try {
             await mainWin.hide();
           } catch {}
@@ -281,11 +285,11 @@ export class TauriWindowManager implements IWindowManager {
     }
   }
 
-  async expandFromWidget(): Promise<void> {
+  async expandFromWidget(keepWidget: boolean = false): Promise<void> {
     if (this.isTauri) {
       try {
         const { invoke } = await import('@tauri-apps/api/core');
-        await invoke('expand_from_widget_window');
+        await invoke('expand_from_widget_window', { keepWidget });
       } catch (err) {
         console.warn('expand_from_widget_window invoke fallback:', err);
       }
@@ -295,7 +299,7 @@ export class TauriWindowManager implements IWindowManager {
         const widgetWin = await WebviewWindow.getByLabel('widget');
         const mainWin = await WebviewWindow.getByLabel('main');
 
-        if (widgetWin) {
+        if (widgetWin && !keepWidget) {
           try {
             await widgetWin.hide();
           } catch {}

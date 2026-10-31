@@ -23,20 +23,22 @@ export function createWindowStore(windowManager: IWindowManager) {
     alwaysOnTopStore.set(pinned);
   });
 
-  const toHub = async () => {
+  const toHub = async (keepWidget: boolean = true) => {
     currentView.set('HUB');
-    await windowManager.expandFromWidget();
+    await windowManager.expandFromWidget(keepWidget);
   };
 
-  const toActiveSession = async () => {
+  const toActiveSession = async (keepWidget: boolean = false) => {
     currentView.set('ACTIVE_SESSION');
-    await windowManager.expandFromWidget();
+    await windowManager.expandFromWidget(keepWidget);
   };
 
-  const toWidget = async () => {
-    // Na janela principal, preservamos ACTIVE_SESSION para que ela nunca fique em branco
-    currentView.set('ACTIVE_SESSION');
-    await windowManager.showWidget();
+  const toWidget = async (keepMain: boolean = false) => {
+    // Se não for manter o main visível, preservamos ACTIVE_SESSION para que a janela principal nunca fique em branco
+    if (!keepMain) {
+      currentView.set('ACTIVE_SESSION');
+    }
+    await windowManager.showWidget(keepMain);
   };
 
   const hideWidget = async () => {

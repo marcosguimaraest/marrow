@@ -5,21 +5,25 @@ use tauri::{
 };
 
 #[tauri::command]
-fn show_widget_window(app: tauri::AppHandle) -> Result<(), String> {
+fn show_widget_window(app: tauri::AppHandle, keep_main: Option<bool>) -> Result<(), String> {
     if let Some(widget) = app.get_webview_window("widget") {
         let _ = widget.set_focusable(false);
         let _ = widget.show();
     }
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.hide();
+    if keep_main != Some(true) {
+        if let Some(main) = app.get_webview_window("main") {
+            let _ = main.hide();
+        }
     }
     Ok(())
 }
 
 #[tauri::command]
-fn expand_from_widget_window(app: tauri::AppHandle) -> Result<(), String> {
-    if let Some(widget) = app.get_webview_window("widget") {
-        let _ = widget.hide();
+fn expand_from_widget_window(app: tauri::AppHandle, keep_widget: Option<bool>) -> Result<(), String> {
+    if keep_widget != Some(true) {
+        if let Some(widget) = app.get_webview_window("widget") {
+            let _ = widget.hide();
+        }
     }
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.show();

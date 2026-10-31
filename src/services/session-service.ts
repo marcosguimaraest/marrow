@@ -91,6 +91,13 @@ export class SessionService {
   }
 
   public async startSession(params: CreateSessionParams): Promise<Session> {
+    // Limpeza obrigatória de qualquer temporizador ou intervalo de pausa anterior
+    if (this._focusTimer) {
+      this._focusTimer.destroy();
+      this._focusTimer = null;
+    }
+    this.clearPauseInterval();
+
     const session: Session = {
       id: crypto.randomUUID ? crypto.randomUUID() : `sess_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       mission: params.mission,
@@ -180,7 +187,7 @@ export class SessionService {
     if (!this._activeSession) return null;
 
     this.clearPauseInterval();
-    this._focusTimer?.reset();
+    this._focusTimer?.destroy();
 
     const sealedSession: Session = {
       ...this._activeSession,
@@ -204,7 +211,7 @@ export class SessionService {
     if (!this._activeSession) return;
 
     this.clearPauseInterval();
-    this._focusTimer?.reset();
+    this._focusTimer?.destroy();
 
     const interruptedSession: Session = {
       ...this._activeSession,
@@ -231,6 +238,13 @@ export class SessionService {
     if (session.date !== this.getCurrentDate()) {
       throw new Error('Apenas sessões do dia atual podem ser retomadas');
     }
+
+    // Limpeza obrigatória de qualquer temporizador anterior
+    if (this._focusTimer) {
+      this._focusTimer.destroy();
+      this._focusTimer = null;
+    }
+    this.clearPauseInterval();
 
     const remainingFocus = Math.max(
       10,
@@ -269,7 +283,7 @@ export class SessionService {
     if (!this._activeSession) return;
 
     this.clearPauseInterval();
-    this._focusTimer?.reset();
+    this._focusTimer?.destroy();
 
     const completedSession: Session = {
       ...this._activeSession,

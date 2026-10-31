@@ -97,4 +97,30 @@ describe('TimerEngine (TDD)', () => {
     expect(timer.totalSec).toBe(1800);
     expect(timer.remainingSec).toBe(1800);
   });
+
+  it('should not leak or duplicate intervals when start() is called repeatedly', () => {
+    const onTick = vi.fn();
+    const timer = new TimerEngine({ durationSec: 10, onTick });
+
+    timer.start();
+    timer.start(); // Redundant start calls
+    timer.start();
+
+    vi.advanceTimersByTime(2000);
+    expect(onTick).toHaveBeenCalledTimes(2); // Exactly 2 ticks, not 6
+  });
+
+  it('should immediately stop any running interval on destroy()', () => {
+    const onTick = vi.fn();
+    const timer = new TimerEngine({ durationSec: 10, onTick });
+
+    timer.start();
+    vi.advanceTimersByTime(2000);
+    expect(onTick).toHaveBeenCalledTimes(2);
+
+    timer.destroy();
+    vi.advanceTimersByTime(5000);
+    expect(onTick).toHaveBeenCalledTimes(2); // No further ticks
+    expect(timer.isRunning).toBe(false);
+  });
 });

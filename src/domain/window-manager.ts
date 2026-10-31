@@ -4,9 +4,9 @@ export interface WidgetPosition {
 }
 
 export interface IWindowManager {
-  showWidget(): Promise<void>;
+  showWidget(keepMain?: boolean): Promise<void>;
   hideWidget(): Promise<void>;
-  expandFromWidget(): Promise<void>;
+  expandFromWidget(keepWidget?: boolean): Promise<void>;
   toExpandedMode(): Promise<void>;
   minimize(): Promise<void>;
   toggleAlwaysOnTop(): Promise<boolean>;

@@ -15,8 +15,12 @@ O domínio do **Timer** é responsável pelo controle de contagem regressiva, ge
 
 ## 4. Modos de Janela e Transição Automática
 - **Hub Expandido:** Janela principal para seleção de território de vida, duração, missão e inspeção de stamps diários.
+  - **Sessão Ativa em Segundo Plano:** O usuário pode retornar ao Hub Inicial a qualquer momento durante uma concentração ativa sem que a contagem seja interrompida ou perdida.
+  - **Card de Controle de Sessão Ativa:** Enquanto houver foco ativo, o painel central do Hub substitui o formulário de início por um card de controle com display monumental do timer, chip no cabeçalho, botão destacado `[ ⤢ IR PARA O MENU CONCENTRAÇÃO ]`, botão `[ ⧉ ABRIR MINI WIDGET ]` e controles rápidos (Pausar, Retomar, Selar [HONK!] e Interromper).
+  - **Bloqueio de Sessão Concorrente:** O início de novas sessões é protegido enquanto houver bloco ativo, impedindo corrupção de estado ou duplicidade de timers.
 - **Sessão Ativa Expandida:** Cronômetro monumental com giz, barra de progresso híbrida (foco + pausa hachurada) e botões táteis de selagem e pausa.
-- **Mini Widget Overlay (Always on Top):** Janela compacta flutuante (`560x260`).
+- **Mini Widget Overlay (Always on Top):** Janela compacta flutuante (card 380x340px).
+  - **Coexistência com o Hub:** Permite que a janela principal permaneça aberta no Hub Inicial enquanto a secundária (Widget PiP) conta o tempo no canto da tela.
   - **Transição por Blur:** Se o Marrow está em `ACTIVE_SESSION` e o usuário clica fora para interagir com outro aplicativo no Windows, a aplicação transita automaticamente para o modo Mini Widget Always-on-top.
   - Permite pausar, retomar, interromper e selar o stamp diretamente pelo widget.
   - **Transição por Conclusão de Bloco:** Ao expirar a contagem regressiva (`TimerEngine` em `COMPLETED`), o Marrow sela a sessão, atualiza os stores do dia e transita a janela automaticamente de volta para o Hub Inicial (`HUB`), tanto a partir da sessão expandida quanto do mini widget.
