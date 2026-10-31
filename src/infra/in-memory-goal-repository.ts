@@ -80,6 +80,20 @@ export class InMemoryGoalRepository implements IGoalRepository {
     );
   }
 
+  async updateStatus(id: string, status: GoalStatus, completedAtStr?: string): Promise<Goal> {
+    await this.init();
+    const existing = this.goals.get(id);
+    if (!existing) throw new Error(`Goal not found: ${id}`);
+    const completedAt = status === 'COMPLETED' ? (completedAtStr || new Date().toISOString()) : undefined;
+    const updated: Goal = {
+      ...existing,
+      status,
+      completedAt,
+    };
+    this.goals.set(id, updated);
+    return updated;
+  }
+
   async updateStatusByMilestoneId(milestoneId: string, status: GoalStatus): Promise<void> {
     await this.init();
     for (const goal of this.goals.values()) {
@@ -111,7 +125,7 @@ export class InMemoryGoalRepository implements IGoalRepository {
         goal.type === 'CYCLE' ||
         (goal.type === 'DAILY' && (!goal.date || goal.date === date))
       ) {
-        const progress = calculateGoalProgress(goal, todaySessions);
+        const progress = calculateGoalProgress(goal, todaySessions, date);
         result.push({ goal, progress });
       }
     }
@@ -142,7 +156,8 @@ export class InMemoryGoalRepository implements IGoalRepository {
       targetDurationSec: params.targetDurationSec !== undefined ? params.targetDurationSec : existing.targetDurationSec,
       date: params.date !== undefined ? params.date : existing.date,
       cycleId: params.cycleId !== undefined ? params.cycleId : existing.cycleId,
-      milestoneId: params.milestoneId !== undefined ? params.milestoneId : existing.milestoneId,
+      milestoneId: params.milestoneId !== undefined ? (params.milestoneId || undefined) : existing.milestoneId,
+      colorTheme: params.colorTheme !== undefined ? params.colorTheme : existing.colorTheme,
       status: params.status !== undefined ? params.status : existing.status,
     };
     this.goals.set(id, updated);

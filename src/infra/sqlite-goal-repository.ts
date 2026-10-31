@@ -22,6 +22,7 @@ interface GoalRow {
   date: string | null;
   cycle_id: string | null;
   milestone_id?: string | null;
+  color_theme?: string | null;
   status?: string | null;
   is_active?: number;
   created_at: string;
@@ -70,6 +71,12 @@ export class SqliteGoalRepository implements IGoalRepository {
     if (!cols.has('status')) {
       await db.execute("ALTER TABLE goals ADD COLUMN status TEXT DEFAULT 'ACTIVE'");
     }
+    if (!cols.has('color_theme')) {
+      await db.execute("ALTER TABLE goals ADD COLUMN color_theme TEXT DEFAULT 'FOREST'");
+    }
+    if (!cols.has('completed_at')) {
+      await db.execute('ALTER TABLE goals ADD COLUMN completed_at TEXT');
+    }
     await db.execute('CREATE INDEX IF NOT EXISTS idx_goals_milestone_id ON goals (milestone_id)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_goals_status ON goals (status)');
   }
@@ -83,8 +90,8 @@ export class SqliteGoalRepository implements IGoalRepository {
       if (!existing || existing.length === 0) {
         await db.execute(
           `INSERT INTO goals (
-            id, title, description, category_id, type, target_duration_sec, date, cycle_id, milestone_id, status, is_active, created_at
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1, $11)`,
+            id, title, description, category_id, type, target_duration_sec, date, cycle_id, milestone_id, color_theme, status, is_active, created_at
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1, $12)`,
           [
             seed.id,
             seed.title,
@@ -95,6 +102,7 @@ export class SqliteGoalRepository implements IGoalRepository {
             seed.date ?? null,
             seed.cycleId ?? null,
             seed.milestoneId ?? null,
+            seed.colorTheme ?? 'FOREST',
             seed.status ?? 'ACTIVE',
             new Date().toISOString(),
           ]
@@ -154,6 +162,32 @@ export class SqliteGoalRepository implements IGoalRepository {
     return rows.map(r => this.mapRow(r));
   }
 
+  async updateStatus(id: string, status: GoalStatus, completedAtStr?: string): Promise<Goal> {
+    await this.init();
+    const completedAt = status === 'COMPLETED' ? (completedAtStr || new Date().toISOString()) : null;
+    const db = await this.getDb();
+    if (!db) {
+      const existing = this.memoryGoals.get(id);
+      if (!existing) throw new Error(`Goal not found: ${id}`);
+      const updated: Goal = {
+        ...existing,
+        status,
+        completedAt: completedAt ?? undefined,
+      };
+      this.memoryGoals.set(id, updated);
+      return updated;
+    }
+
+    if (completedAt) {
+      await db.execute('UPDATE goals SET status = $1, completed_at = $2 WHERE id = $3', [status, completedAt, id]);
+    } else {
+      await db.execute('UPDATE goals SET status = $1, completed_at = NULL WHERE id = $2', [status, id]);
+    }
+    const updated = await this.findById(id);
+    if (!updated) throw new Error(`Goal not found after updateStatus: ${id}`);
+    return updated;
+  }
+
   async updateStatusByMilestoneId(milestoneId: string, status: GoalStatus): Promise<void> {
     await this.init();
     const db = await this.getDb();
@@ -199,7 +233,7 @@ export class SqliteGoalRepository implements IGoalRepository {
         goal.type === 'CYCLE' ||
         (goal.type === 'DAILY' && (!goal.date || goal.date === date))
       ) {
-        const progress = calculateGoalProgress(goal, todaySessions);
+        const progress = calculateGoalProgress(goal, todaySessions, date);
         result.push({ goal, progress });
       }
     }
@@ -218,8 +252,8 @@ export class SqliteGoalRepository implements IGoalRepository {
 
     await db.execute(
       `INSERT INTO goals (
-        id, title, description, category_id, type, target_duration_sec, date, cycle_id, milestone_id, status, is_active, created_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1, $11)`,
+        id, title, description, category_id, type, target_duration_sec, date, cycle_id, milestone_id, color_theme, status, is_active, created_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1, $12)`,
       [
         entity.id,
         entity.title,
@@ -230,6 +264,7 @@ export class SqliteGoalRepository implements IGoalRepository {
         entity.date ?? null,
         entity.cycleId ?? null,
         entity.milestoneId ?? null,
+        entity.colorTheme || 'FOREST',
         entity.status ?? 'ACTIVE',
         entity.createdAt,
       ]
@@ -253,7 +288,8 @@ export class SqliteGoalRepository implements IGoalRepository {
         targetDurationSec: params.targetDurationSec !== undefined ? params.targetDurationSec : existing.targetDurationSec,
         date: params.date !== undefined ? params.date : existing.date,
         cycleId: params.cycleId !== undefined ? params.cycleId : existing.cycleId,
-        milestoneId: params.milestoneId !== undefined ? params.milestoneId : existing.milestoneId,
+        milestoneId: params.milestoneId !== undefined ? (params.milestoneId || undefined) : existing.milestoneId,
+        colorTheme: params.colorTheme !== undefined ? params.colorTheme : existing.colorTheme,
         status: params.status !== undefined ? params.status : existing.status,
       };
       this.memoryGoals.set(id, updated);
@@ -269,14 +305,15 @@ export class SqliteGoalRepository implements IGoalRepository {
     const targetDurationSec = params.targetDurationSec !== undefined ? params.targetDurationSec : existing.targetDurationSec;
     const date = params.date !== undefined ? params.date : existing.date;
     const cycleId = params.cycleId !== undefined ? params.cycleId : existing.cycleId;
-    const milestoneId = params.milestoneId !== undefined ? params.milestoneId : existing.milestoneId;
+    const milestoneId = params.milestoneId !== undefined ? (params.milestoneId || undefined) : existing.milestoneId;
+    const colorTheme = params.colorTheme !== undefined ? params.colorTheme : (existing.colorTheme || 'FOREST');
     const status = params.status !== undefined ? params.status : existing.status;
 
     await db.execute(
       `UPDATE goals SET
         title = $1, description = $2, category_id = $3, type = $4,
-        target_duration_sec = $5, date = $6, cycle_id = $7, milestone_id = $8, status = $9
-      WHERE id = $10`,
+        target_duration_sec = $5, date = $6, cycle_id = $7, milestone_id = $8, status = $9, color_theme = $10
+      WHERE id = $11`,
       [
         title,
         description ?? null,
@@ -287,6 +324,7 @@ export class SqliteGoalRepository implements IGoalRepository {
         cycleId ?? null,
         milestoneId ?? null,
         status ?? 'ACTIVE',
+        colorTheme,
         id,
       ]
     );
@@ -301,6 +339,7 @@ export class SqliteGoalRepository implements IGoalRepository {
       date,
       cycleId,
       milestoneId,
+      colorTheme,
       status,
     };
   }
@@ -335,6 +374,7 @@ export class SqliteGoalRepository implements IGoalRepository {
       date: r.date ?? undefined,
       cycleId: r.cycle_id ?? undefined,
       milestoneId: r.milestone_id ?? undefined,
+      colorTheme: (r.color_theme as any) || 'FOREST',
       status: (r.status as any) ?? 'ACTIVE',
       isActive: r.is_active !== undefined ? r.is_active !== 0 : true,
       createdAt: r.created_at,

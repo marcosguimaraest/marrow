@@ -1,6 +1,6 @@
 import { writable, type Readable } from 'svelte/store';
 import type { IGoalRepository } from '../domain/goal-repository';
-import type { GoalWithProgress, CreateGoalParams, UpdateGoalParams, GoalType } from '../domain/goal';
+import type { GoalWithProgress, CreateGoalParams, UpdateGoalParams, GoalType, GoalStatus } from '../domain/goal';
 import { getLocalDateString } from '../domain/date-utils';
 
 export type GoalFilter = 'ALL' | 'FIXED' | 'DAILY' | 'CYCLE';
@@ -18,6 +18,8 @@ export interface GoalStore extends Readable<GoalStoreState> {
   selectGoal(goalId: string | null): void;
   createGoal(params: CreateGoalParams): Promise<void>;
   updateGoal(id: string, params: UpdateGoalParams): Promise<void>;
+  updateGoalStatus(id: string, status: GoalStatus): Promise<void>;
+  toggleGoalStatus(id: string): Promise<void>;
   deactivateGoal(id: string): Promise<void>;
   deleteGoal(id: string): Promise<void>;
   getFilteredGoals(): GoalWithProgress[];
@@ -25,7 +27,8 @@ export interface GoalStore extends Readable<GoalStoreState> {
 
 export function createGoalStore(
   repository: IGoalRepository,
-  getCurrentDate: () => string = () => getLocalDateString()
+  getCurrentDate: () => string = () => getLocalDateString(),
+  onGoalChanged?: () => Promise<void>
 ): GoalStore {
   const initialState: GoalStoreState = {
     goalsWithProgress: [],
@@ -59,14 +62,40 @@ export function createGoalStore(
     update(s => ({ ...s, selectedGoalId: goalId }));
   }
 
+  async function notifyChanged(): Promise<void> {
+    if (onGoalChanged) {
+      await onGoalChanged();
+    }
+  }
+
   async function createGoal(params: CreateGoalParams): Promise<void> {
     await repository.createGoal(params);
     await refresh();
+    await notifyChanged();
   }
 
   async function updateGoal(id: string, params: UpdateGoalParams): Promise<void> {
     await repository.updateGoal(id, params);
     await refresh();
+    await notifyChanged();
+  }
+
+  async function updateGoalStatus(id: string, status: GoalStatus): Promise<void> {
+    const today = getCurrentDate();
+    const completedAt = status === 'COMPLETED' ? `${today}T${new Date().toISOString().slice(11)}` : undefined;
+    await repository.updateStatus(id, status, completedAt);
+    if (status === 'COMPLETED' && currentState.selectedGoalId === id) {
+      update(s => ({ ...s, selectedGoalId: null }));
+    }
+    await refresh();
+    await notifyChanged();
+  }
+
+  async function toggleGoalStatus(id: string): Promise<void> {
+    const item = currentState.goalsWithProgress.find(g => g.goal.id === id);
+    const isCurrentlyCompleted = item ? item.progress.isCompleted : false;
+    const newStatus: GoalStatus = isCurrentlyCompleted ? 'ACTIVE' : 'COMPLETED';
+    await updateGoalStatus(id, newStatus);
   }
 
   async function deactivateGoal(id: string): Promise<void> {
@@ -75,6 +104,7 @@ export function createGoalStore(
       update(s => ({ ...s, selectedGoalId: null }));
     }
     await refresh();
+    await notifyChanged();
   }
 
   async function deleteGoal(id: string): Promise<void> {
@@ -103,6 +133,8 @@ export function createGoalStore(
     selectGoal,
     createGoal,
     updateGoal,
+    updateGoalStatus,
+    toggleGoalStatus,
     deactivateGoal,
     deleteGoal,
     getFilteredGoals,

@@ -89,4 +89,48 @@ describe('SqliteGoalRepository', () => {
     const updated = await goalRepo.findById(goal.id);
     expect(updated?.status).toBe('COMPLETED');
   });
+
+  it('should support linking, updating and unlinking a milestone on a goal', async () => {
+    const goal = await goalRepo.createGoal({
+      title: 'Sqlite goal with milestone',
+      categoryId: 'cat_dev',
+      type: 'DAILY',
+      targetDurationSec: 1800,
+      milestoneId: 'ms_sql_1',
+    });
+    expect(goal.milestoneId).toBe('ms_sql_1');
+
+    const updated = await goalRepo.updateGoal(goal.id, {
+      milestoneId: 'ms_sql_2',
+    });
+    expect(updated.milestoneId).toBe('ms_sql_2');
+
+    const unlinked = await goalRepo.updateGoal(goal.id, {
+      milestoneId: null,
+    });
+    expect(unlinked.milestoneId).toBeUndefined();
+
+    const retrieved = await goalRepo.findById(goal.id);
+    expect(retrieved?.milestoneId).toBeUndefined();
+  });
+
+  it('should support colorTheme and status update via updateStatus', async () => {
+    const goal = await goalRepo.createGoal({
+      title: 'Sqlite Meta com Tema',
+      categoryId: 'cat_dev',
+      type: 'DAILY',
+      targetDurationSec: 1800,
+      colorTheme: 'AMBER',
+    });
+    expect(goal.colorTheme).toBe('AMBER');
+    expect(goal.status).toBe('ACTIVE');
+
+    const completed = await goalRepo.updateStatus(goal.id, 'COMPLETED');
+    expect(completed.status).toBe('COMPLETED');
+    expect(completed.completedAt).toBeDefined();
+
+    const reopened = await goalRepo.updateStatus(goal.id, 'ACTIVE');
+    expect(reopened.status).toBe('ACTIVE');
+    expect(reopened.completedAt).toBeUndefined();
+  });
 });

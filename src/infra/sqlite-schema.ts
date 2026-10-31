@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS goals (
   date TEXT, -- YYYY-MM-DD
   cycle_id TEXT,
   milestone_id TEXT,
+  color_theme TEXT DEFAULT 'FOREST', -- 'FOREST', 'AMBER', 'TERRACOTTA', 'INK'
   status TEXT DEFAULT 'ACTIVE', -- 'ACTIVE', 'COMPLETED', 'ARCHIVED', 'ABANDONED'
   is_active INTEGER DEFAULT 1,
   created_at TEXT NOT NULL,
@@ -74,6 +75,7 @@ CREATE TABLE IF NOT EXISTS milestones (
   description TEXT,
   category_id TEXT,
   target_date TEXT, -- YYYY-MM-DD
+  color_theme TEXT DEFAULT 'FOREST', -- 'FOREST', 'AMBER', 'TERRACOTTA', 'INK'
   status TEXT NOT NULL DEFAULT 'ACTIVE', -- 'ACTIVE', 'COMPLETED', 'ARCHIVED', 'ABANDONED'
   is_active INTEGER DEFAULT 1,
   created_at TEXT NOT NULL,

@@ -112,4 +112,49 @@ describe('InMemoryGoalRepository', () => {
     const found = await goalRepo.findById(goal.id);
     expect(found?.isActive).toBe(false);
   });
+
+  it('should support linking, updating and unlinking a milestone on a goal', async () => {
+    const goal = await goalRepo.createGoal({
+      title: 'Goal with milestone',
+      categoryId: 'cat_dev',
+      type: 'DAILY',
+      targetDurationSec: 1800,
+      milestoneId: 'ms_initial',
+    });
+    expect(goal.milestoneId).toBe('ms_initial');
+
+    const updated = await goalRepo.updateGoal(goal.id, {
+      milestoneId: 'ms_updated',
+    });
+    expect(updated.milestoneId).toBe('ms_updated');
+
+    const unlinked = await goalRepo.updateGoal(goal.id, {
+      milestoneId: null,
+    });
+    expect(unlinked.milestoneId).toBeUndefined();
+
+    const retrieved = await goalRepo.findById(goal.id);
+    expect(retrieved?.milestoneId).toBeUndefined();
+  });
+
+  it('should support colorTheme and status update via updateStatus', async () => {
+    const goal = await goalRepo.createGoal({
+      title: 'Meta com Tema',
+      categoryId: 'cat_dev',
+      type: 'DAILY',
+      targetDurationSec: 1800,
+      colorTheme: 'TERRACOTTA',
+    });
+    expect(goal.colorTheme).toBe('TERRACOTTA');
+    expect(goal.status).toBe('ACTIVE');
+    expect(goal.completedAt).toBeUndefined();
+
+    const completed = await goalRepo.updateStatus(goal.id, 'COMPLETED');
+    expect(completed.status).toBe('COMPLETED');
+    expect(completed.completedAt).toBeDefined();
+
+    const reopened = await goalRepo.updateStatus(goal.id, 'ACTIVE');
+    expect(reopened.status).toBe('ACTIVE');
+    expect(reopened.completedAt).toBeUndefined();
+  });
 });

@@ -11,6 +11,7 @@ O **Sistema de Metas** permite que o usuário firme compromissos deliberados de 
 ```typescript
 export type GoalType = 'FIXED_DAILY' | 'DAILY' | 'CYCLE';
 export type GoalStatus = 'ACTIVE' | 'COMPLETED' | 'ARCHIVED' | 'ABANDONED';
+export type GoalColorTheme = 'FOREST' | 'AMBER' | 'TERRACOTTA' | 'INK';
 
 export interface Goal {
   id: string;
@@ -22,6 +23,7 @@ export interface Goal {
   date?: string; // YYYY-MM-DD para DAILY
   cycleId?: string; // para CYCLE
   milestoneId?: string; // Vínculo com Milestone pai (opcional)
+  colorTheme?: GoalColorTheme; // Paleta de completude ('FOREST', 'AMBER', 'TERRACOTTA', 'INK')
   status?: GoalStatus; // Ciclo de vida (ACTIVE, COMPLETED, ARCHIVED, ABANDONED)
   isActive?: boolean; // Flag de soft delete (padrão true)
   createdAt: string;
@@ -36,7 +38,8 @@ export interface UpdateGoalParams {
   targetDurationSec?: number;
   date?: string;
   cycleId?: string;
-  milestoneId?: string;
+  milestoneId?: string | null;
+  colorTheme?: GoalColorTheme;
   status?: GoalStatus;
 }
 
@@ -46,7 +49,7 @@ export interface GoalProgress {
   targetDurationSec: number;
   percentage: number;
   isCompleted: boolean;
-  statusText: 'NÃO INICIADA' | 'EM ANDAMENTO' | '100% CONCLUÍDA';
+  statusText: 'NÃO INICIADA' | 'EM ANDAMENTO' | 'CONCLUÍDA';
   formattedAccumulated: string;
   formattedTarget: string;
   formattedProgress: string;
@@ -66,6 +69,7 @@ CREATE TABLE IF NOT EXISTS goals (
   date TEXT, -- YYYY-MM-DD
   cycle_id TEXT,
   milestone_id TEXT,
+  color_theme TEXT DEFAULT 'FOREST', -- 'FOREST', 'AMBER', 'TERRACOTTA', 'INK'
   status TEXT DEFAULT 'ACTIVE', -- 'ACTIVE', 'COMPLETED', 'ARCHIVED', 'ABANDONED'
   is_active INTEGER DEFAULT 1,
   created_at TEXT NOT NULL,
@@ -82,7 +86,7 @@ CREATE INDEX IF NOT EXISTS idx_goals_status ON goals (status);
 ```
 
 > [!NOTE]
-> Para compatibilidade retroativa com bancos pré-existentes, os índices em colunas migradas (`milestone_id`, `status`) são criados exclusivamente após a confirmação/adição das respectivas colunas via `ALTER TABLE` no método `migrateSchema` do repositório SQLite.
+> Para compatibilidade retroativa com bancos pré-existentes, as colunas migradas (`milestone_id`, `status`, `color_theme`) são criadas de forma idempotente via `ALTER TABLE` no método `migrateSchema` do repositório SQLite.
 
 ## 4. Regras de Negócio e Cálculo de Progresso
 - **Atribuição Estrita por Sessão:** Uma meta acumula tempo quando uma sessão é disparada apontando para seu `goal_id`.
@@ -92,10 +96,31 @@ CREATE INDEX IF NOT EXISTS idx_goals_status ON goals (status);
   - Para metas `CYCLE`, soma-se o tempo acumulado no ciclo.
 - **Percentual e Status:**
   - `percentage = min(100, round((accumulatedSec / targetDurationSec) * 100))`
-  - Se `accumulatedSec == 0`: `NÃO INICIADA`
-  - Se `0 < accumulatedSec < targetDurationSec`: `EM ANDAMENTO`
-  - Se `accumulatedSec >= targetDurationSec`: `100% CONCLUÍDA`
+  - Se `accumulatedSec == 0` e não concluída: `NÃO INICIADA`
+  - Se `0 < accumulatedSec < targetDurationSec` e não concluída: `EM ANDAMENTO`
+  - Se `accumulatedSec >= targetDurationSec` ou explicitamente concluída (`status === 'COMPLETED'`): `CONCLUÍDA` com `percentage = 100` e rodapé `✓ CONCLUÍDA`.
+- **Conclusão Antecipada e Ciclo Diário:**
+  - Qualquer meta pode ser concluída antecipadamente através do menu de contexto.
+  - Para metas `FIXED_DAILY`, a conclusão manual aplica-se exclusivamente à data da conclusão (`completedAt.startsWith(date)`). No dia seguinte, a meta volta a apresentar status ativo/zerado.
+  - Para metas `DAILY` ou `CYCLE`, a conclusão manual persiste até eventual reabertura pelo usuário.
+  - Ao ser concluída, a telemetria passa a exibir estritamente o tempo real acumulado (ex.: `⏱ 42m` ou `⏱ 0m`), omitindo o tempo planejado.
+  - Se a meta concluída for o `ALVO` atualmente selecionado, ela é desmarcada automaticamente.
 
 ## 5. Edição e Desativação (Soft Delete)
-- **Edição:** Título, descrição, categoria vinculada, tipo e duração alvo podem ser editados a qualquer momento pelo modal preenchido com dados existentes.
+- **Edição:** Título, descrição, categoria vinculada, tipo, duração alvo e cor de completude podem ser editados a qualquer momento pelo modal preenchido com dados existentes.
 - **Desativação:** A remoção é realizada marcando `is_active = 0`, ocultando a meta das listagens ativas e desmarcando-a como alvo ativo caso esteja selecionada, enquanto todo o histórico de sessões anteriores permanece intacto.
+
+## 6. Apresentação Visual e Ergonomia (Analog Brutalism)
+- **Preenchimento Horizontal de Progresso (Split Fill):**
+  - Em andamento: bloco sólido 100% forte na cor configurada da meta (`FOREST`: `#13542e`, `AMBER`: `#f2a900`, `TERRACOTTA`: `#c04b12`, `INK`: `#181816`) preenchendo a porcentagem exata da meta com técnica de recorte (`clip-path`). A tipografia sobre a área preenchida adapta-se automaticamente para alto contraste (`text-surface-bright`), enquanto a área restante sobre o papel Kraft preserva a tipografia escura (`text-ink-black`).
+  - Concluída: preenchimento completo na cor de completude configurada (`FOREST`, `AMBER`, `TERRACOTTA`, `INK`) com selo circular de checkmark `✓`.
+  - Não iniciada: papel limpo artesanal com badge `0%`.
+- **Top Header do Card:** Pílulas de alto contraste com cantos arredondados contendo categoria e horizonte temporal.
+- **Rodapé:** Linha divisória carimbada separando o status à esquerda (`◯ NÃO INICIADA`, `⏳ EM ANDAMENTO`, `✓ CONCLUÍDA`) e a telemetria de tempo limpa à direita (`⏱ 35 min / 1h 20 min` em andamento, ou `⏱ 42 min` quando concluída) sem cápsula arredondada.
+- **Interação Desacoplada (Menu de Contexto):** O clique esquerdo no card alterna a seleção como alvo ativo de hiperfoco. As ações de conclusão/reabertura, edição e desativação são acionadas via clique direito (`contextmenu`), mantendo a face do card limpa e minimalista.
+
+## 7. Integração com o Disparador de Hiperfoco
+- **Substituição de Seletor de Categoria:** Ao selecionar uma meta como alvo (`selectedGoalId`), a seção de categorias do Disparador de Hiperfoco é substituída pelo Card de Compromisso Alvo da Meta. A categoria da sessão fica estritamente travada à categoria da meta com badge padronizado do Marrow e ícone de cadeado 🔒.
+- **Exibição Contextual do Milestone Pai:** Caso a meta esteja vinculada a um marco/milestone (`goal.milestoneId`), exibe-se um box lateral integrado com o título, percentual de conclusão e contador de metas do marco.
+- **Amarração de Duração ao Tempo Restante:** O seletor de duração do bloco calcula e fixa o tempo exato restante para conclusão da meta (`goalRemainingMin = ceil(max(0, targetDurationSec - accumulatedSec) / 60)`). O botão de início reflete a duração exata (`INICIAR CONCENTRAÇÃO (X MIN)`).
+- **Desvinculação Rápida:** Um botão "Desvincular Meta" restaura a qualquer momento o seletor padrão de categorias e a duração padrão de 45 minutos.

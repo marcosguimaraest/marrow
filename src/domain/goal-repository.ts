@@ -5,6 +5,7 @@ export interface IGoalRepository {
   findAll(): Promise<Goal[]>;
   findById(id: string): Promise<Goal | null>;
   findByMilestoneId(milestoneId: string): Promise<Goal[]>;
+  updateStatus(id: string, status: GoalStatus, completedAt?: string): Promise<Goal>;
   updateStatusByMilestoneId(milestoneId: string, status: GoalStatus): Promise<void>;
   findGoalsWithProgressForDate(date: string): Promise<GoalWithProgress[]>;
   createGoal(params: CreateGoalParams): Promise<Goal>;
