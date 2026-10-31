@@ -48,7 +48,13 @@ export const categoryStore = createCategoryStore(
     await dailyStatsStore.refresh();
   }
 );
-export const goalStore = createGoalStore(goalRepository);
+export const goalStore = createGoalStore(
+  goalRepository,
+  undefined,
+  async () => {
+    await milestoneStore.refresh();
+  }
+);
 export const milestoneStore = createMilestoneStore(
   milestoneRepository,
   undefined,

@@ -9,6 +9,7 @@ O progresso de um Milestone agrega automaticamente o tempo de foco e a contagem 
 
 ```typescript
 export type MilestoneStatus = 'ACTIVE' | 'COMPLETED' | 'ARCHIVED' | 'ABANDONED';
+export type MilestoneColorTheme = 'FOREST' | 'AMBER' | 'TERRACOTTA' | 'INK';
 
 export interface Milestone {
   id: string;
@@ -16,6 +17,7 @@ export interface Milestone {
   description?: string;
   categoryId?: string; // Território associado (opcional)
   targetDate?: string; // YYYY-MM-DD (prazo alvo opcional)
+  colorTheme?: MilestoneColorTheme; // Paleta de cor recomendada (FOREST, AMBER, TERRACOTTA, INK)
   status: MilestoneStatus;
   isActive: boolean; // Flag de soft delete (padrão true)
   createdAt: string;
@@ -37,6 +39,15 @@ export interface MilestoneWithProgress {
   progress: MilestoneProgress;
   linkedGoals: GoalWithProgress[];
 }
+
+export interface UpdateMilestoneParams {
+  title?: string;
+  description?: string | null;
+  categoryId?: string | null;
+  targetDate?: string | null;
+  colorTheme?: MilestoneColorTheme;
+  status?: MilestoneStatus;
+}
 ```
 
 ## 3. Schema SQLite
@@ -48,6 +59,7 @@ CREATE TABLE IF NOT EXISTS milestones (
   description TEXT,
   category_id TEXT,
   target_date TEXT, -- YYYY-MM-DD
+  color_theme TEXT DEFAULT 'FOREST', -- 'FOREST', 'AMBER', 'TERRACOTTA', 'INK'
   status TEXT NOT NULL DEFAULT 'ACTIVE', -- 'ACTIVE', 'COMPLETED', 'ARCHIVED', 'ABANDONED'
   is_active INTEGER DEFAULT 1,
   created_at TEXT NOT NULL,
@@ -63,7 +75,17 @@ CREATE INDEX IF NOT EXISTS idx_milestones_category_id ON milestones (category_id
 > Os índices em `status` e `category_id` são criados em tempo de inicialização dentro de `migrateSchema` após a verificação de sanidade das colunas.
 
 ## 4. Regras de Negócio e Ciclo de Vida em Cascata
-1. **Atribuição Indireta por Sessão:** Sessões de foco continuam associadas a metas (`goal_id`). O tempo de foco acumulado nas metas vinculadas flui automaticamente para o progresso do Milestone correspondente (`Sessão -> Meta -> Milestone`).
+1. **Atribuição Indireta por Sessão e Agregação Multi-dia:** Sessões de foco continuam associadas a metas (`goal_id`). O tempo de foco acumulado nas metas vinculadas flui automaticamente para o progresso do Milestone correspondente (`Sessão -> Meta -> Milestone`), somando as sessões de todos os dias de execução (histórico multi-dia), independentemente do tipo de meta (`FIXED_DAILY`, `DAILY` ou `CYCLE`), enquanto a avaliação de conclusão diária para metas fixas permanece contextualizada ao dia corrente.
 2. **Independência de Metas:** Dentro de um Milestone `ACTIVE`, metas individuais podem ser cumpridas de forma autônoma sem finalizar o Milestone pai.
 3. **Cascata de Estado:** Ao alterar o status do Milestone (`COMPLETED`, `ARCHIVED`, `ABANDONED` ou `ACTIVE`), todas as metas associadas a ele herdam e atualizam automaticamente o seu campo `status`.
 4. **Ocultação de Metas Desativadas:** Metas vinculadas a marcos arquivados ou abandonados são automaticamente omitidas da listagem ativa do dia.
+
+## 5. Apresentação Visual Bicolor e Paleta Recomendada
+- **Cabeçalho Bicolor com Paleta Selecionada:** Cada Milestone possui uma cor de destaque no cabeçalho configurável pelo usuário no modal entre 4 opções recomendadas da paleta Analog Brutalism:
+  - `FOREST` (Verde Floresta denso `#0d3721`)
+  - `AMBER` (Âmbar Ouro `#e8a928`)
+  - `TERRACOTTA` (Terracota `#9b4511`)
+  - `INK` (Nanquim Noturno `#1c1c17`)
+- **Prazo Contínuo Elegante:** A data do marco é exibida em tipografia limpa no cabeçalho (ex.: `25 out — 02 nov` ou `15 nov`), sem molduras ou emojis excessivos.
+- **Corpo Inferior em Papel com Barra Slim:** Exibe o total acumulado (`⏱ 14h 20m`), metas cumpridas (`3 / 5 metas`) e barra de progresso slim geométrica.
+- **Interação Desacoplada (Menu de Contexto):** Clique esquerdo expande/recolhe a lista de metas vinculadas. Clique direito (`contextmenu`) abre o menu com "Vincular Meta", "Editar Marco", "Concluir Marco" e "Desativar Marco".

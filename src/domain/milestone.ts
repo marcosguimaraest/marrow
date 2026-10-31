@@ -2,6 +2,7 @@ import type { GoalWithProgress } from './goal';
 import { formatDurationHuman } from './goal';
 
 export type MilestoneStatus = 'ACTIVE' | 'COMPLETED' | 'ARCHIVED' | 'ABANDONED';
+export type MilestoneColorTheme = 'FOREST' | 'AMBER' | 'TERRACOTTA' | 'INK';
 
 export interface Milestone {
   id: string;
@@ -9,6 +10,7 @@ export interface Milestone {
   description?: string;
   categoryId?: string;
   targetDate?: string; // YYYY-MM-DD
+  colorTheme?: MilestoneColorTheme;
   status: MilestoneStatus;
   isActive: boolean; // soft delete flag
   createdAt: string;
@@ -37,13 +39,15 @@ export interface CreateMilestoneParams {
   description?: string;
   categoryId?: string;
   targetDate?: string;
+  colorTheme?: MilestoneColorTheme;
 }
 
 export interface UpdateMilestoneParams {
   title?: string;
-  description?: string;
-  categoryId?: string;
-  targetDate?: string;
+  description?: string | null;
+  categoryId?: string | null;
+  targetDate?: string | null;
+  colorTheme?: MilestoneColorTheme;
   status?: MilestoneStatus;
 }
 
@@ -54,6 +58,7 @@ export function createMilestoneEntity(params: CreateMilestoneParams): Milestone 
     description: params.description?.trim(),
     categoryId: params.categoryId,
     targetDate: params.targetDate,
+    colorTheme: params.colorTheme || 'FOREST',
     status: 'ACTIVE',
     isActive: true,
     createdAt: new Date().toISOString(),

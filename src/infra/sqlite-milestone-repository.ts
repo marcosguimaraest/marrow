@@ -20,6 +20,7 @@ interface MilestoneRow {
   description: string | null;
   category_id: string | null;
   target_date: string | null;
+  color_theme?: string | null;
   status: string;
   is_active?: number;
   created_at: string;
@@ -66,6 +67,15 @@ export class SqliteMilestoneRepository implements IMilestoneRepository {
     }
     if (!cols.has('status')) {
       await db.execute("ALTER TABLE milestones ADD COLUMN status TEXT DEFAULT 'ACTIVE'");
+    }
+    if (!cols.has('color_theme')) {
+      await db.execute("ALTER TABLE milestones ADD COLUMN color_theme TEXT DEFAULT 'FOREST'");
+    }
+    if (!cols.has('target_date')) {
+      await db.execute('ALTER TABLE milestones ADD COLUMN target_date TEXT');
+    }
+    if (!cols.has('completed_at')) {
+      await db.execute('ALTER TABLE milestones ADD COLUMN completed_at TEXT');
     }
     await db.execute('CREATE INDEX IF NOT EXISTS idx_milestones_status ON milestones (status)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_milestones_category_id ON milestones (category_id)');
@@ -116,14 +126,15 @@ export class SqliteMilestoneRepository implements IMilestoneRepository {
 
     await db.execute(
       `INSERT INTO milestones (
-        id, title, description, category_id, target_date, status, is_active, created_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, 1, $7)`,
+        id, title, description, category_id, target_date, color_theme, status, is_active, created_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8)`,
       [
         entity.id,
         entity.title,
         entity.description ?? null,
         entity.categoryId ?? null,
         entity.targetDate ?? null,
+        entity.colorTheme || 'FOREST',
         entity.status,
         entity.createdAt,
       ]
@@ -141,48 +152,61 @@ export class SqliteMilestoneRepository implements IMilestoneRepository {
       const updated: Milestone = {
         ...existing,
         title: params.title !== undefined ? params.title.trim() : existing.title,
-        description: params.description !== undefined ? params.description?.trim() : existing.description,
-        categoryId: params.categoryId !== undefined ? params.categoryId : existing.categoryId,
-        targetDate: params.targetDate !== undefined ? params.targetDate : existing.targetDate,
+        description: params.description !== undefined ? (params.description?.trim() || undefined) : existing.description,
+        categoryId: params.categoryId !== undefined ? (params.categoryId || undefined) : existing.categoryId,
+        targetDate: params.targetDate !== undefined ? (params.targetDate?.trim() || undefined) : existing.targetDate,
+        colorTheme: params.colorTheme !== undefined ? params.colorTheme : existing.colorTheme,
         status: params.status !== undefined ? params.status : existing.status,
       };
       if (params.status === 'COMPLETED' && !existing.completedAt) {
         updated.completedAt = new Date().toISOString();
+      } else if (params.status && params.status !== 'COMPLETED') {
+        updated.completedAt = undefined;
       }
       this.memoryMilestones.set(id, updated);
+      if (params.status && params.status !== existing.status) {
+        await this.goalRepo.updateStatusByMilestoneId(id, params.status);
+      }
       return updated;
     }
 
     const existing = await this.findById(id);
     if (!existing) throw new Error(`Milestone not found: ${id}`);
     const title = params.title !== undefined ? params.title.trim() : existing.title;
-    const description = params.description !== undefined ? params.description?.trim() : existing.description;
-    const categoryId = params.categoryId !== undefined ? params.categoryId : existing.categoryId;
-    const targetDate = params.targetDate !== undefined ? params.targetDate : existing.targetDate;
+    const description = params.description !== undefined ? (params.description?.trim() || null) : (existing.description ?? null);
+    const categoryId = params.categoryId !== undefined ? (params.categoryId || null) : (existing.categoryId ?? null);
+    const targetDate = params.targetDate !== undefined ? (params.targetDate?.trim() || null) : (existing.targetDate ?? null);
+    const colorTheme = params.colorTheme !== undefined ? params.colorTheme : (existing.colorTheme || 'FOREST');
     const status = params.status !== undefined ? params.status : existing.status;
     const completedAt = status === 'COMPLETED' ? (existing.completedAt || new Date().toISOString()) : null;
 
     await db.execute(
       `UPDATE milestones SET
-        title = $1, description = $2, category_id = $3, target_date = $4, status = $5, completed_at = $6
-      WHERE id = $7`,
+        title = $1, description = $2, category_id = $3, target_date = $4, color_theme = $5, status = $6, completed_at = $7
+      WHERE id = $8`,
       [
         title,
-        description ?? null,
-        categoryId ?? null,
-        targetDate ?? null,
+        description,
+        categoryId,
+        targetDate,
+        colorTheme,
         status,
         completedAt,
         id,
       ]
     );
 
+    if (params.status && params.status !== existing.status) {
+      await this.goalRepo.updateStatusByMilestoneId(id, params.status);
+    }
+
     return {
       ...existing,
       title,
-      description,
-      categoryId,
-      targetDate,
+      description: description ?? undefined,
+      categoryId: categoryId ?? undefined,
+      targetDate: targetDate ?? undefined,
+      colorTheme,
       status,
       completedAt: completedAt ?? undefined,
     };
@@ -241,7 +265,7 @@ export class SqliteMilestoneRepository implements IMilestoneRepository {
   async findMilestonesWithProgress(date: string = getLocalDateString()): Promise<MilestoneWithProgress[]> {
     await this.init();
     const allMilestones = await this.findAll();
-    const allSessions = await this.sessionRepo.findTodaySessions(date);
+    const allSessions = await this.sessionRepo.findAll();
     const result: MilestoneWithProgress[] = [];
 
     for (const milestone of allMilestones) {
@@ -250,7 +274,7 @@ export class SqliteMilestoneRepository implements IMilestoneRepository {
       const linkedGoals = await this.goalRepo.findByMilestoneId(milestone.id);
       const linkedGoalsWithProgress: GoalWithProgress[] = linkedGoals.map(goal => ({
         goal,
-        progress: calculateGoalProgress(goal, allSessions),
+        progress: calculateGoalProgress(goal, allSessions, date),
       }));
 
       const progress = calculateMilestoneProgress(milestone, linkedGoalsWithProgress);
@@ -271,6 +295,7 @@ export class SqliteMilestoneRepository implements IMilestoneRepository {
       description: r.description ?? undefined,
       categoryId: r.category_id ?? undefined,
       targetDate: r.target_date ?? undefined,
+      colorTheme: (r.color_theme as any) || 'FOREST',
       status: (r.status as MilestoneStatus) || 'ACTIVE',
       isActive: r.is_active !== undefined ? r.is_active !== 0 : true,
       createdAt: r.created_at,

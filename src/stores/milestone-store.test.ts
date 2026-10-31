@@ -78,4 +78,56 @@ describe('milestoneStore', () => {
     expect(state.selectedMilestoneId).toBeNull();
     expect(state.milestonesWithProgress.some(m => m.milestone.id === ms.id)).toBe(false);
   });
+
+  it('should reflect accumulated multi-day time in store state when daily sessions exist across dates', async () => {
+    const ms = await store.createMilestone({ title: 'Leitura Contínua' });
+
+    const goal = await goalRepo.createGoal({
+      title: 'Ler 45m por dia',
+      categoryId: 'cat_study',
+      type: 'FIXED_DAILY',
+      targetDurationSec: 2700,
+      milestoneId: ms.id,
+    });
+
+    // Sessão ontem
+    await sessionRepo.save({
+      id: 'sess_ms_1',
+      mission: 'Leitura ontem',
+      territory: 'ESTUDO_LEITURA',
+      plannedDurationSec: 2700,
+      actualFocusSec: 2700,
+      pauseDurationSec: 0,
+      shieldEnabled: true,
+      status: 'COMPLETED',
+      startedAt: '2026-10-21T10:00:00Z',
+      date: '2026-10-21',
+      goalId: goal.id,
+    });
+
+    // Sessão hoje
+    await sessionRepo.save({
+      id: 'sess_ms_2',
+      mission: 'Leitura hoje',
+      territory: 'ESTUDO_LEITURA',
+      plannedDurationSec: 2700,
+      actualFocusSec: 2700,
+      pauseDurationSec: 0,
+      shieldEnabled: true,
+      status: 'COMPLETED',
+      startedAt: '2026-10-22T10:00:00Z',
+      date: '2026-10-22',
+      goalId: goal.id,
+    });
+
+    await store.refresh();
+    const state = get(store);
+    const target = state.milestonesWithProgress.find(m => m.milestone.id === ms.id);
+
+    expect(target).toBeDefined();
+    // 45m ontem + 45m hoje = 1h 30m (5400s)
+    expect(target!.progress.accumulatedSec).toBe(5400);
+    expect(target!.progress.formattedAccumulated).toBe('1h 30m');
+    expect(target!.progress.completedGoalsCount).toBe(1);
+  });
 });

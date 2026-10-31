@@ -54,17 +54,25 @@ export class InMemoryMilestoneRepository implements IMilestoneRepository {
     const updated: Milestone = {
       ...existing,
       title: params.title !== undefined ? params.title.trim() : existing.title,
-      description: params.description !== undefined ? params.description?.trim() : existing.description,
-      categoryId: params.categoryId !== undefined ? params.categoryId : existing.categoryId,
-      targetDate: params.targetDate !== undefined ? params.targetDate : existing.targetDate,
+      description: params.description !== undefined ? (params.description?.trim() || undefined) : existing.description,
+      categoryId: params.categoryId !== undefined ? (params.categoryId || undefined) : existing.categoryId,
+      targetDate: params.targetDate !== undefined ? (params.targetDate?.trim() || undefined) : existing.targetDate,
+      colorTheme: params.colorTheme !== undefined ? params.colorTheme : existing.colorTheme,
       status: params.status !== undefined ? params.status : existing.status,
     };
 
     if (params.status === 'COMPLETED' && !existing.completedAt) {
       updated.completedAt = new Date().toISOString();
+    } else if (params.status && params.status !== 'COMPLETED') {
+      updated.completedAt = undefined;
     }
 
     this.milestones.set(id, updated);
+
+    if (params.status && params.status !== existing.status) {
+      await this.goalRepo.updateStatusByMilestoneId(id, params.status);
+    }
+
     return updated;
   }
 
@@ -99,7 +107,7 @@ export class InMemoryMilestoneRepository implements IMilestoneRepository {
 
   async findMilestonesWithProgress(date: string = getLocalDateString()): Promise<MilestoneWithProgress[]> {
     await this.init();
-    const allSessions = await this.sessionRepo.findTodaySessions(date);
+    const allSessions = await this.sessionRepo.findAll();
     const result: MilestoneWithProgress[] = [];
 
     for (const milestone of this.milestones.values()) {
@@ -108,7 +116,7 @@ export class InMemoryMilestoneRepository implements IMilestoneRepository {
       const linkedGoals = await this.goalRepo.findByMilestoneId(milestone.id);
       const linkedGoalsWithProgress: GoalWithProgress[] = linkedGoals.map(goal => ({
         goal,
-        progress: calculateGoalProgress(goal, allSessions),
+        progress: calculateGoalProgress(goal, allSessions, date),
       }));
 
       const progress = calculateMilestoneProgress(milestone, linkedGoalsWithProgress);

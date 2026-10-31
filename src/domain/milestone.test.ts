@@ -20,10 +20,20 @@ describe('Milestone Domain Entity', () => {
     expect(milestone.description).toBe('Primeiro rascunho completo');
     expect(milestone.categoryId).toBe('cat_writing');
     expect(milestone.targetDate).toBe('2026-12-31');
+    expect(milestone.colorTheme).toBe('FOREST');
     expect(milestone.status).toBe('ACTIVE');
     expect(milestone.isActive).toBe(true);
     expect(milestone.createdAt).toBeDefined();
     expect(milestone.completedAt).toBeUndefined();
+  });
+
+  it('should allow custom colorTheme on creation', () => {
+    const milestone = createMilestoneEntity({
+      title: 'Projeto Especial',
+      colorTheme: 'AMBER',
+    });
+
+    expect(milestone.colorTheme).toBe('AMBER');
   });
 
   it('should calculate milestone progress based on linked goals', () => {
@@ -53,7 +63,7 @@ describe('Milestone Domain Entity', () => {
           targetDurationSec: 3600,
           percentage: 100,
           isCompleted: true,
-          statusText: '100% CONCLUÍDA',
+          statusText: 'CONCLUÍDA',
           formattedAccumulated: '1h',
           formattedTarget: '1h',
           formattedProgress: '1h / 1h',
