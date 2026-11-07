@@ -6,7 +6,6 @@ export type WindowViewMode = 'HUB' | 'ACTIVE_SESSION';
 export function createWindowStore(windowManager: IWindowManager) {
   const currentView = writable<WindowViewMode>('HUB');
   const alwaysOnTopStore = writable<boolean>(true);
-  let autoWidgetOnBlur: boolean = true;
   let activeViewValue: WindowViewMode = 'HUB';
   let alwaysOnTopValue: boolean = true;
 
@@ -23,26 +22,23 @@ export function createWindowStore(windowManager: IWindowManager) {
     alwaysOnTopStore.set(pinned);
   });
 
-  const toHub = async (keepWidget: boolean = true) => {
+  const toHub = async (_keepWidget?: boolean) => {
     currentView.set('HUB');
-    await windowManager.expandFromWidget(keepWidget);
+    await windowManager.toExpandedMode();
   };
 
-  const toActiveSession = async (keepWidget: boolean = false) => {
+  const toActiveSession = async (_keepWidget?: boolean) => {
     currentView.set('ACTIVE_SESSION');
-    await windowManager.expandFromWidget(keepWidget);
+    await windowManager.toExpandedMode();
   };
 
-  const toWidget = async (keepMain: boolean = false) => {
-    // Se não for manter o main visível, preservamos ACTIVE_SESSION para que a janela principal nunca fique em branco
-    if (!keepMain) {
-      currentView.set('ACTIVE_SESSION');
-    }
-    await windowManager.showWidget(keepMain);
+  const toWidget = async (_keepMain?: boolean) => {
+    // Deprecated: PiP widget retired. Session remains in main window.
+    await windowManager.toExpandedMode();
   };
 
   const hideWidget = async () => {
-    await windowManager.hideWidget();
+    // Deprecated
   };
 
   const toggleAlwaysOnTop = async (): Promise<boolean> => {
@@ -51,24 +47,20 @@ export function createWindowStore(windowManager: IWindowManager) {
     return next;
   };
 
-  const setWidgetPillMode = async (isPill: boolean) => {
-    await windowManager.setWidgetPillMode(isPill);
+  const setWidgetPillMode = async (_isPill: boolean) => {
+    // Deprecated
   };
 
   const minimize = async () => {
     await windowManager.minimize();
   };
 
-  const setAutoWidgetOnBlur = (enabled: boolean) => {
-    autoWidgetOnBlur = enabled;
+  const setAutoWidgetOnBlur = (_enabled: boolean) => {
+    // Deprecated: auto widget on blur disabled
   };
 
   const setupFocusListener = (): (() => void) => {
-    return windowManager.onFocusChange((focused) => {
-      if (!focused && autoWidgetOnBlur && activeViewValue === 'ACTIVE_SESSION') {
-        toWidget();
-      }
-    });
+    return () => {};
   };
 
   return {

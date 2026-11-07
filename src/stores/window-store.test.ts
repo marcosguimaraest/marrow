@@ -20,48 +20,15 @@ describe('WindowStore (TDD)', () => {
     expect(windowManager.isMainVisible).toBe(true);
   });
 
-  it('transitions to widget mode, hiding main and showing widget', async () => {
-    const store = createWindowStore(windowManager);
-
-    await store.toWidget();
-    expect(windowManager.isWidgetVisible).toBe(true);
-    expect(windowManager.isMainVisible).toBe(false);
-  });
-
-  it('preserves ACTIVE_SESSION view in main window when switching to widget mode', async () => {
+  it('switches between HUB and ACTIVE_SESSION in main window without secondary widget', async () => {
     const store = createWindowStore(windowManager);
 
     await store.toActiveSession();
     expect(store.getView()).toBe('ACTIVE_SESSION');
-
-    await store.toWidget();
-    expect(store.getView()).toBe('ACTIVE_SESSION');
-    expect(windowManager.isWidgetVisible).toBe(true);
-    expect(windowManager.isMainVisible).toBe(false);
-  });
-
-  it('restores main window and allows keeping or hiding widget when navigating to hub or active session', async () => {
-    const store = createWindowStore(windowManager);
-
-    await store.toWidget();
-    expect(windowManager.isWidgetVisible).toBe(true);
-
-    // Expanding to active session hides widget by default
-    await store.toActiveSession();
-    expect(windowManager.isWidgetVisible).toBe(false);
     expect(windowManager.isMainVisible).toBe(true);
 
-    // Opening widget while keeping main visible in Hub
     await store.toHub();
     expect(store.getView()).toBe('HUB');
-    await store.toWidget(true);
-    expect(windowManager.isWidgetVisible).toBe(true);
-    expect(windowManager.isMainVisible).toBe(true);
-    expect(store.getView()).toBe('HUB'); // Preserved HUB view!
-
-    // toHub(false) explicitly hides widget if requested
-    await store.toHub(false);
-    expect(windowManager.isWidgetVisible).toBe(false);
     expect(windowManager.isMainVisible).toBe(true);
   });
 
