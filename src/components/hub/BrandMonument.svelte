@@ -1,0 +1,40 @@
+<script lang="ts">
+  interface Props {
+    isDrawerOpen?: boolean;
+    goalsCount?: number;
+    onToggleDrawer?: () => void;
+  }
+
+  let {
+    isDrawerOpen = false,
+    goalsCount = 0,
+    onToggleDrawer,
+  }: Props = $props();
+</script>
+
+<div class="flex flex-col items-center max-w-xl px-4 text-center">
+  <!-- Toggle Button for Split-Plane Goals Drawer -->
+  <button
+    type="button"
+    class="btn-press inline-flex items-center gap-2 mb-3 px-4 py-1.5 rounded-full border border-ink-black [box-shadow:2px_2px_0px_#181816] transition-all cursor-pointer font-label-md text-label-md font-bold uppercase tracking-wider text-ink-black {isDrawerOpen ? 'bg-surface-container-high' : 'bg-surface-bright hover:bg-surface-container'}"
+    onclick={() => onToggleDrawer?.()}
+  >
+    {#if isDrawerOpen}
+      <span>✕</span>
+      <span>OCULTAR METAS & MARCOS</span>
+    {:else}
+      <span>🚩</span>
+      <span>METAS & MARCOS ({goalsCount})</span>
+    {/if}
+  </button>
+
+  <!-- Monumental MARROW Title -->
+  <h1 class="font-headline-xl text-headline-xl text-ink-black tracking-tight leading-none uppercase mb-3 text-center font-bold">
+    MARROW
+  </h1>
+
+  <!-- Manifesto Statement -->
+  <p class="font-body-lg text-body-lg text-on-surface max-w-xl font-medium tracking-tight text-center">
+    Sua atenção é o osso. <span class="text-terracotta font-semibold">Não entregue aos algoritmos.</span>
+  </p>
+</div>
