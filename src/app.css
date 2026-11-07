@@ -11,57 +11,55 @@
     margin: 0;
     padding: 0;
     user-select: none;
-    font-family: 'Clash Display', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  h1, h2, h3, h4, .font-headline-xl, .font-headline-lg, .font-headline-md, .font-headline-sm, .font-metric-display, .font-label-lg, .font-label-md, .font-label-sm, .mode-btn {
+    font-family: 'Clash Display', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+  }
+
+  p, span, div, input, textarea, button, .font-body-lg, .font-body-md, .font-body-sm {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   }
 }
 
-/* Analog Brutalist Millimeter Grid Paper Texture */
-.grid-paper {
-  background-size: 24px 24px;
-  background-image: 
-    linear-gradient(to right, rgba(113, 121, 114, 0.08) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(113, 121, 114, 0.08) 1px, transparent 1px);
+/* Smooth timing function for coplanar slide */
+.ease-marrow {
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 /* Stamp Borders */
 .stamp-border {
-  border: 1.5px solid #1c1c17;
+  border: 1.5px solid #181816;
 }
 
 .stamp-border-thick {
-  border: 2px solid #1c1c17;
+  border: 2px solid #181816;
+}
+
+.stamp-border-sm {
+  border: 1px solid #181816;
 }
 
 /* Brutalist Hard Drop Shadows */
 .brutal-shadow {
-  box-shadow: 2.5px 2.5px 0px #1c1c17;
+  box-shadow: 2.5px 2.5px 0px #181816;
 }
 
 .brutal-shadow-sm {
-  box-shadow: 1.5px 1.5px 0px #1c1c17;
+  box-shadow: 1.5px 1.5px 0px #181816;
 }
 
 .brutal-shadow-lg {
-  box-shadow: 4px 4px 0px #1c1c17;
+  box-shadow: 4px 4px 0px #181816;
 }
 
 .brutal-shadow-forest {
-  box-shadow: 3.5px 3.5px 0px #0d3721;
+  box-shadow: 3.5px 3.5px 0px #13542e;
 }
 
 .brutal-shadow-terracotta {
-  box-shadow: 3px 3px 0px #9b4511;
-}
-
-/* Tactile Washi Tapes */
-.washi-tape-amber {
-  background-color: rgba(232, 169, 40, 0.88);
-  box-shadow: 1px 1px 0px rgba(28, 28, 23, 0.18);
-}
-
-.washi-tape-terracotta {
-  background-color: rgba(254, 145, 88, 0.88);
-  box-shadow: 1px 1px 0px rgba(113, 44, 0, 0.18);
+  box-shadow: 3px 3px 0px #c04b12;
 }
 
 .rounded-marrow {
@@ -78,13 +76,7 @@
   box-shadow: 0px 0px 0px transparent !important;
 }
 
-/* Legacy Hatch Pattern for Technical Pause */
-.hatch-pattern {
-  background-image: repeating-linear-gradient(
-    45deg,
-    rgba(217, 119, 6, 0.35),
-    rgba(217, 119, 6, 0.35) 6px,
-    rgba(254, 243, 199, 0.8) 6px,
-    rgba(254, 243, 199, 0.8) 12px
-  );
+/* Hide scrollbars cleanly */
+::-webkit-scrollbar {
+  display: none;
 }
