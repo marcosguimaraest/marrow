@@ -3,16 +3,17 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import path from 'path';
 
 // https://vitejs.dev/config/
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [svelte()],
   resolve: {
+    conditions: mode === 'test' ? ['browser'] : undefined,
     alias: {
       $lib: path.resolve(__dirname, './src/lib'),
     },
   },
   // Vitest config
   test: {
-    environment: 'node',
+    environment: 'jsdom',
     globals: true,
   },
   clearScreen: false,
@@ -23,4 +24,4 @@ export default defineConfig({
       ignored: ['**/src-tauri/**'],
     },
   },
-});
+}));
