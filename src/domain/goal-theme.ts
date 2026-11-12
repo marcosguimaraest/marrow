@@ -95,39 +95,40 @@ export interface MilestoneThemeClasses {
 }
 
 export function getMilestoneThemeClasses(theme?: string): MilestoneThemeClasses {
+  const goalTheme = getGoalThemeClasses(theme);
   switch (theme) {
     case 'AMBER':
       return {
-        headerBg: 'bg-amber-gold text-ink-black',
+        headerBg: goalTheme.cardBg,
         badgeBg: 'bg-ink-black text-surface-bright',
         accentText: 'text-ink-black font-extrabold',
-        progressBg: 'bg-amber-gold',
-        dotBg: 'bg-amber-gold',
+        progressBg: goalTheme.progressFill,
+        dotBg: goalTheme.progressFill,
       };
     case 'TERRACOTTA':
       return {
-        headerBg: 'bg-terracotta text-surface-bright',
+        headerBg: goalTheme.cardBg,
         badgeBg: 'bg-terracotta-dark text-secondary-fixed',
         accentText: 'text-amber-gold font-extrabold',
-        progressBg: 'bg-terracotta',
-        dotBg: 'bg-terracotta',
+        progressBg: goalTheme.progressFill,
+        dotBg: goalTheme.progressFill,
       };
     case 'INK':
       return {
-        headerBg: 'bg-ink-black text-surface-bright',
+        headerBg: goalTheme.cardBg,
         badgeBg: 'bg-on-surface-variant text-surface-bright',
         accentText: 'text-amber-gold font-extrabold',
-        progressBg: 'bg-ink-black',
-        dotBg: 'bg-ink-black',
+        progressBg: goalTheme.progressFill,
+        dotBg: goalTheme.progressFill,
       };
     case 'FOREST':
     default:
       return {
-        headerBg: 'bg-forest-dark text-surface-bright',
+        headerBg: goalTheme.cardBg,
         badgeBg: 'bg-forest-container text-primary-fixed',
         accentText: 'text-amber-gold font-extrabold',
-        progressBg: 'bg-forest-dark',
-        dotBg: 'bg-forest-dark',
+        progressBg: goalTheme.progressFill,
+        dotBg: goalTheme.progressFill,
       };
   }
 }
