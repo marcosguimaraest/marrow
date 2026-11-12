@@ -85,3 +85,49 @@ export function getGoalThemeClasses(theme?: GoalColorTheme | string): GoalThemeC
       };
   }
 }
+
+export interface MilestoneThemeClasses {
+  headerBg: string;
+  badgeBg: string;
+  accentText: string;
+  progressBg: string;
+  dotBg: string;
+}
+
+export function getMilestoneThemeClasses(theme?: string): MilestoneThemeClasses {
+  switch (theme) {
+    case 'AMBER':
+      return {
+        headerBg: 'bg-amber-gold text-ink-black',
+        badgeBg: 'bg-ink-black text-surface-bright',
+        accentText: 'text-ink-black font-extrabold',
+        progressBg: 'bg-amber-gold',
+        dotBg: 'bg-amber-gold',
+      };
+    case 'TERRACOTTA':
+      return {
+        headerBg: 'bg-terracotta text-surface-bright',
+        badgeBg: 'bg-terracotta-dark text-secondary-fixed',
+        accentText: 'text-amber-gold font-extrabold',
+        progressBg: 'bg-terracotta',
+        dotBg: 'bg-terracotta',
+      };
+    case 'INK':
+      return {
+        headerBg: 'bg-ink-black text-surface-bright',
+        badgeBg: 'bg-on-surface-variant text-surface-bright',
+        accentText: 'text-amber-gold font-extrabold',
+        progressBg: 'bg-ink-black',
+        dotBg: 'bg-ink-black',
+      };
+    case 'FOREST':
+    default:
+      return {
+        headerBg: 'bg-forest-dark text-surface-bright',
+        badgeBg: 'bg-forest-container text-primary-fixed',
+        accentText: 'text-amber-gold font-extrabold',
+        progressBg: 'bg-forest-dark',
+        dotBg: 'bg-forest-dark',
+      };
+  }
+}

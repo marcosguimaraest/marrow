@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getGoalThemeClasses } from './goal-theme';
+import { getGoalThemeClasses, getMilestoneThemeClasses } from './goal-theme';
 import type { GoalColorTheme } from './goal';
 
 describe('getGoalThemeClasses', () => {
@@ -70,5 +70,26 @@ describe('getGoalThemeClasses', () => {
     expect(theme.footerCheck).toBe('text-amber-gold');
     expect(theme.footerTelemetry).toBe('text-amber-gold');
     expect(theme.progressIndicator).toBe('text-ink-black');
+  });
+});
+
+describe('getMilestoneThemeClasses (existing palette characterization)', () => {
+  it.each([
+    ['FOREST', 'bg-forest-dark text-surface-bright', 'bg-forest-dark'],
+    ['AMBER', 'bg-amber-gold text-ink-black', 'bg-amber-gold'],
+    ['TERRACOTTA', 'bg-terracotta text-surface-bright', 'bg-terracotta'],
+    ['INK', 'bg-ink-black text-surface-bright', 'bg-ink-black'],
+  ])('keeps the bicolor %s header and solid progress palette', (name, headerBg, progressBg) => {
+    const theme = getMilestoneThemeClasses(name);
+    expect(theme.headerBg).toBe(headerBg);
+    expect(theme.progressBg).toBe(progressBg);
+    expect(theme.dotBg).toBe(progressBg);
+    expect(theme.badgeBg).toContain('bg-');
+    expect(theme.accentText).toContain('text-');
+  });
+
+  it('falls back to FOREST for missing or unknown themes', () => {
+    expect(getMilestoneThemeClasses()).toEqual(getMilestoneThemeClasses('FOREST'));
+    expect(getMilestoneThemeClasses('UNKNOWN')).toEqual(getMilestoneThemeClasses('FOREST'));
   });
 });
