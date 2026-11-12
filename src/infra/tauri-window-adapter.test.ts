@@ -1,109 +1,93 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import {
-  InMemoryWindowManager,
-  calculatePiPPosition,
-  WIDGET_WIDTH,
-  WIDGET_HEIGHT,
-} from './tauri-window-adapter';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { InMemoryWindowManager, TauriWindowManager } from './tauri-window-adapter';
 
-describe('WindowManager and PiP Positioning (TDD)', () => {
-  let inMemoryStorage: Record<string, string>;
+const { getByLabel, invoke } = vi.hoisted(() => ({
+  getByLabel: vi.fn(),
+  invoke: vi.fn(),
+}));
 
-  beforeEach(() => {
-    inMemoryStorage = {};
-    vi.stubGlobal('localStorage', {
-      getItem: (key: string) => inMemoryStorage[key] ?? null,
-      setItem: (key: string, value: string) => {
-        inMemoryStorage[key] = value;
-      },
-      removeItem: (key: string) => {
-        delete inMemoryStorage[key];
-      },
-    });
+vi.mock('@tauri-apps/api/webviewWindow', () => ({
+  WebviewWindow: { getByLabel },
+}));
+vi.mock('@tauri-apps/api/core', () => ({ invoke }));
+
+describe('Main window manager', () => {
+  beforeEach(() => { vi.resetAllMocks(); });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
-  it('calculates default PiP position in bottom-right corner of workArea', () => {
-    const workArea = {
-      position: { x: 0, y: 0 },
-      size: { width: 1920, height: 1040 }, // Taskbar of 40px at bottom
-    };
-    const scaleFactor = 1;
-    const margin = 20;
-
-    const pos = calculatePiPPosition(workArea, scaleFactor, margin);
-
-    expect(pos.x).toBe(1920 - WIDGET_WIDTH - margin);
-    expect(pos.y).toBe(1040 - WIDGET_HEIGHT - margin);
-  });
-
-  it('calculates position correctly on high-DPI displays (scaleFactor > 1)', () => {
-    const workArea = {
-      position: { x: 0, y: 0 },
-      size: { width: 3840, height: 2080 },
-    };
-    const scaleFactor = 2;
-    const margin = 20;
-
-    const pos = calculatePiPPosition(workArea, scaleFactor, margin);
-
-    // Logical dimensions: 3840 / 2 = 1920, 2080 / 2 = 1040
-    expect(pos.x).toBe(1920 - WIDGET_WIDTH - margin);
-    expect(pos.y).toBe(1040 - WIDGET_HEIGHT - margin);
-  });
-
-  it('persists and retrieves widget manual coordinates', () => {
+  it('restores the in-memory main window after minimization', async () => {
     const manager = new InMemoryWindowManager();
-
-    expect(manager.getSavedPosition()).toBeNull();
-
-    manager.savePosition({ x: 500, y: 300 });
-    expect(manager.getSavedPosition()).toEqual({ x: 500, y: 300 });
-  });
-
-  it('toggles always-on-top state', async () => {
-    const manager = new InMemoryWindowManager();
-
-    expect(await manager.isAlwaysOnTop()).toBe(true);
-
-    const toggled = await manager.toggleAlwaysOnTop();
-    expect(toggled).toBe(false);
-    expect(await manager.isAlwaysOnTop()).toBe(false);
-
-    const toggledBack = await manager.toggleAlwaysOnTop();
-    expect(toggledBack).toBe(true);
-    expect(await manager.isAlwaysOnTop()).toBe(true);
-  });
-
-  it('tracks widget visibility, expand, and pill mode', async () => {
-    const manager = new InMemoryWindowManager();
-    expect(manager.isWidgetVisible).toBe(false);
     expect(manager.isMainVisible).toBe(true);
 
-    await manager.showWidget();
-    expect(manager.isWidgetVisible).toBe(true);
+    await manager.minimize();
     expect(manager.isMainVisible).toBe(false);
 
-    await manager.setWidgetPillMode(true);
-    expect(manager.isPillMode).toBe(true);
-
-    await manager.expandFromWidget();
-    expect(manager.isWidgetVisible).toBe(false);
+    await manager.toExpandedMode();
     expect(manager.isMainVisible).toBe(true);
   });
 
-  it('allows concurrent main and widget visibility when keepMain or keepWidget is true', async () => {
-    const manager = new InMemoryWindowManager();
-    expect(manager.isWidgetVisible).toBe(false);
-    expect(manager.isMainVisible).toBe(true);
+  it('unminimizes, shows, and focuses the native main window without a widget command', async () => {
+    vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
+    const calls: string[] = [];
+    getByLabel.mockResolvedValue({
+      unminimize: vi.fn(async () => { calls.push('unminimize'); }),
+      show: vi.fn(async () => { calls.push('show'); }),
+      setFocus: vi.fn(async () => { calls.push('focus'); }),
+    });
 
-    // Open widget while keeping main visible
-    await manager.showWidget(true);
-    expect(manager.isWidgetVisible).toBe(true);
-    expect(manager.isMainVisible).toBe(true);
+    await new TauriWindowManager().toExpandedMode();
 
-    // Expand main while keeping widget visible
-    await manager.expandFromWidget(true);
-    expect(manager.isWidgetVisible).toBe(true);
-    expect(manager.isMainVisible).toBe(true);
+    expect(getByLabel.mock.calls).toEqual([['main']]);
+    expect(calls).toEqual(['unminimize', 'show', 'focus']);
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('minimizes the native main window', async () => {
+    vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
+    const minimize = vi.fn().mockResolvedValue(undefined);
+    getByLabel.mockResolvedValue({ minimize });
+
+    await new TauriWindowManager().minimize();
+
+    expect(getByLabel.mock.calls).toEqual([['main']]);
+    expect(minimize).toHaveBeenCalledOnce();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('supports web preview without calling native APIs', async () => {
+    vi.stubGlobal('window', {});
+    const manager = new TauriWindowManager();
+
+    await manager.toExpandedMode();
+    await manager.minimize();
+
+    expect(getByLabel).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('handles a missing native main window without issuing a widget fallback', async () => {
+    vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
+    getByLabel.mockResolvedValue(null);
+    const manager = new TauriWindowManager();
+
+    await expect(manager.toExpandedMode()).resolves.toBeUndefined();
+    await expect(manager.minimize()).resolves.toBeUndefined();
+
+    expect(getByLabel.mock.calls).toEqual([['main'], ['main']]);
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('reports native restoration failure without throwing into navigation', async () => {
+    vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
+    const failure = new Error('Native window unavailable');
+    getByLabel.mockRejectedValue(failure);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await expect(new TauriWindowManager().toExpandedMode()).resolves.toBeUndefined();
+
+    expect(warn).toHaveBeenCalledWith(expect.any(String), failure);
   });
 });

@@ -226,12 +226,12 @@
       goalId: $goalStore.selectedGoalId ?? undefined,
     });
 
-    await windowStore.toWidget();
+    await windowStore.toActiveSession();
   }
 
   async function handleResumeInterrupted(sessionId: string) {
     await sessionStore.resumeInterruptedSession(sessionId);
-    await windowStore.toWidget();
+    await windowStore.toActiveSession();
   }
 
   $: activeSession = $sessionStore.activeSession;
@@ -251,10 +251,6 @@
 
   async function goToConcentrationMenu() {
     await windowStore.toActiveSession();
-  }
-
-  async function openMiniWidgetOverlay() {
-    await windowStore.toWidget(true);
   }
 
   function handleDefinedPause(min: number = 10) {
@@ -528,19 +524,6 @@
 
       <!-- Right Header Actions -->
       <div class="flex items-center gap-3">
-        {#if activeSession}
-          <!-- Floating Mini Widget Button -->
-          <button
-            type="button"
-            onclick={openMiniWidgetOverlay}
-            class="btn-press flex items-center gap-1.5 bg-surface-container hover:bg-surface-bright px-3.5 py-1.5 rounded-lg stamp-border brutal-shadow-sm text-xs font-bold text-forest-dark transition-all cursor-pointer"
-            title="Abrir Mini Widget flutuante PiP no canto da tela mantendo o Hub aberto"
-          >
-            <span class="material-symbols-outlined text-[16px] text-terracotta">picture_in_picture_alt</span>
-            <span class="hidden sm:inline">Mini Widget</span>
-          </button>
-        {/if}
-
         <!-- Honk Goose Badge -->
         <button
           type="button"
@@ -1108,18 +1091,8 @@
             </span>
           </button>
 
-          <!-- Secondary Actions: Mini Widget & Pausa/Retomar -->
-          <div class="grid grid-cols-2 gap-2 mb-3">
-            <button
-              type="button"
-              onclick={openMiniWidgetOverlay}
-              class="btn-press py-2.5 px-3 bg-surface-container hover:bg-surface-container-high text-forest-dark rounded-lg stamp-border brutal-shadow-sm text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer"
-              title="Abrir o mini widget flutuante no canto da tela mantendo o Hub aberto"
-            >
-              <span class="material-symbols-outlined text-[16px] text-terracotta">picture_in_picture_alt</span>
-              ABRIR WIDGET PiP
-            </button>
-
+          <!-- Pause / Resume -->
+          <div class="grid grid-cols-1 gap-2 mb-3">
             {#if !isPaused}
               <button
                 type="button"

@@ -82,15 +82,6 @@
       </div>
     </div>
 
-    <!-- Switch to Widget Button -->
-    <button
-      type="button"
-      onclick={() => windowStore.toWidget()}
-      class="btn-press flex items-center gap-1.5 bg-surface-bright hover:bg-surface-container-high text-forest-dark font-bold text-xs px-3.5 py-1.5 rounded-lg stamp-border brutal-shadow-sm transition-all cursor-pointer"
-    >
-      <span class="material-symbols-outlined text-[16px]">picture_in_picture_alt</span>
-      <span>MODO MINI WIDGET</span>
-    </button>
   </header>
 
   <!-- Central Focus Station Bento Card -->
