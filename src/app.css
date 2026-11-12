@@ -7,72 +7,67 @@
 
 @layer base {
   body {
-    @apply bg-surface text-on-surface antialiased selection:bg-amber-gold selection:text-ink-black;
+    @apply font-body bg-surface text-on-surface antialiased selection:bg-amber-gold selection:text-ink-black;
     margin: 0;
     padding: 0;
     user-select: none;
-    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
   }
 
-  h1, h2, h3, h4, .font-headline-xl, .font-headline-lg, .font-headline-md, .font-headline-sm, .font-metric-display, .font-label-lg, .font-label-md, .font-label-sm, .mode-btn {
-    font-family: 'Clash Display', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
-  }
-
-  p, span, div, input, textarea, button, .font-body-lg, .font-body-md, .font-body-sm {
-    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  h1, h2, h3, h4, button, .mode-btn {
+    @apply font-headline;
   }
 }
 
 /* Smooth timing function for coplanar slide */
 .ease-marrow {
-  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  transition-timing-function: var(--motion-ease-marrow);
 }
 
 /* Stamp Borders */
 .stamp-border {
-  border: 1.5px solid #181816;
+  border: var(--border-stamp) solid var(--color-ink-black);
 }
 
 .stamp-border-thick {
-  border: 2px solid #181816;
+  border: var(--border-stamp-thick) solid var(--color-ink-black);
 }
 
 .stamp-border-sm {
-  border: 1px solid #181816;
+  border: var(--border-stamp-sm) solid var(--color-ink-black);
 }
 
 /* Brutalist Hard Drop Shadows */
 .brutal-shadow {
-  box-shadow: 2.5px 2.5px 0px #181816;
+  box-shadow: var(--shadow-brutal);
 }
 
 .brutal-shadow-sm {
-  box-shadow: 1.5px 1.5px 0px #181816;
+  box-shadow: var(--shadow-brutal-sm);
 }
 
 .brutal-shadow-lg {
-  box-shadow: 4px 4px 0px #181816;
+  box-shadow: var(--shadow-brutal-lg);
 }
 
 .brutal-shadow-forest {
-  box-shadow: 3.5px 3.5px 0px #13542e;
+  box-shadow: var(--shadow-brutal-forest);
 }
 
 .brutal-shadow-terracotta {
-  box-shadow: 3px 3px 0px #c04b12;
+  box-shadow: var(--shadow-brutal-terracotta);
 }
 
 .rounded-marrow {
-  border-radius: 14px;
+  border-radius: var(--radius-marrow);
 }
 
 /* Physical Mechanical Press Action */
 .btn-press {
-  transition: transform 0.08s ease, box-shadow 0.08s ease;
+  transition: transform var(--motion-press-duration) ease, box-shadow var(--motion-press-duration) ease;
 }
 
 .btn-press:active {
-  transform: translate(2px, 2px);
+  transform: translate(var(--motion-press-offset), var(--motion-press-offset));
   box-shadow: 0px 0px 0px transparent !important;
 }
 

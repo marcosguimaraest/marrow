@@ -1,75 +1,93 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
+import plugin from 'tailwindcss/plugin.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+export const designSourcePath = fileURLToPath(new URL('./DESIGN.md', import.meta.url));
 
-function loadDesignTokens() {
-  const designMdPath = path.resolve(__dirname, 'DESIGN.md');
-  if (!fs.existsSync(designMdPath)) {
-    return { colors: {}, rounded: {}, typography: {}, spacing: {} };
+/**
+ * @typedef {{ fontFamily: string, fontSize: string, fontWeight: string, lineHeight: string, letterSpacing?: string }} TypographyToken
+ * @typedef {{ colors: Record<string, string>, typography: Record<string, TypographyToken>, rounded: Record<string, string>, spacing: Record<string, string>, shadows: Record<string, string>, borders: Record<string, string>, motion: Record<string, string> }} DesignTokens
+ */
+
+/** @param {string} markdown @returns {DesignTokens} */
+function parseDesignTokens(markdown) {
+  const frontmatter = markdown.match(/^---\r?\n([\s\S]+?)\r?\n---(?:\r?\n|$)/);
+  if (!frontmatter) throw new Error('DESIGN.md must contain YAML design tokens.');
+  const tokens = YAML.parse(frontmatter[1]);
+  for (const section of ['colors', 'typography', 'rounded', 'spacing', 'shadows', 'borders', 'motion']) {
+    if (!tokens?.[section] || typeof tokens[section] !== 'object' || Object.keys(tokens[section]).length === 0) {
+      throw new Error(`DESIGN.md must define ${section} tokens.`);
+    }
   }
-  const content = fs.readFileSync(designMdPath, 'utf8');
-  const frontmatterMatch = content.match(/^---\r?\n([\s\S]+?)\r?\n---/);
-  if (!frontmatterMatch) {
-    return { colors: {}, rounded: {}, typography: {}, spacing: {} };
-  }
-  return YAML.parse(frontmatterMatch[1]) || {};
+  return tokens;
 }
 
-const designTokens = loadDesignTokens();
+/**
+ * The PostCSS entry point calls this for each rebuild, so DESIGN.md is never
+ * hidden behind Tailwind's module-config cache during development.
+ * @param {string} [markdown]
+ * @returns {import('tailwindcss').Config}
+ */
+export function createTailwindConfig(markdown = fs.readFileSync(designSourcePath, 'utf8')) {
+  const tokens = parseDesignTokens(markdown);
+  /** @type {Record<string, string[]>} */
+  const fontFamily = {};
+  /** @type {Record<string, [string, { lineHeight: string, fontWeight: string, letterSpacing?: string }]>} */
+  const fontSize = {};
+  /** @type {Record<string, string>} */
+  const variables = {};
 
-/** @type {import('tailwindcss').Config} */
-export default {
-  content: ['./index.html', './src/**/*.{svelte,js,ts,jsx,tsx}'],
-  theme: {
-    extend: {
-      colors: {
-        ...designTokens.colors,
-        // Fallbacks / aliases if any
-        'amber-container': designTokens.colors?.['tertiary-container'] || '#5e4100',
-        'paper-border-variant': designTokens.colors?.['outline-variant'] || '#cbd5e1',
-      },
-      fontFamily: {
-        clash: ["'Clash Display'", '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
-        jakarta: ["'Plus Jakarta Sans'", '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
-        sans: ["'Plus Jakarta Sans'", "'Clash Display'", '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
-        display: ["'Clash Display'", "'Plus Jakarta Sans'", 'sans-serif'],
-        headline: ["'Clash Display'", 'sans-serif'],
-        body: ["'Plus Jakarta Sans'", 'sans-serif'],
-        mono: ['"JetBrains Mono"', 'monospace'],
-      },
-      borderRadius: {
-        ...designTokens.rounded,
-        marrow: '14px',
-      },
-      fontSize: {
-        'label-sm': ['10px', { lineHeight: '14px', letterSpacing: '0.08em', fontWeight: '700' }],
-        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.05em', fontWeight: '600' }],
-        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.04em', fontWeight: '600' }],
-        'body-sm': ['13px', { lineHeight: '18px', fontWeight: '400' }],
-        'body-md': ['15px', { lineHeight: '22px', fontWeight: '400' }],
-        'body-lg': ['18px', { lineHeight: '28px', fontWeight: '400' }],
-        'headline-sm': ['20px', { lineHeight: '26px', fontWeight: '600' }],
-        'headline-md': ['24px', { lineHeight: '30px', letterSpacing: '-0.01em', fontWeight: '600' }],
-        'headline-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.015em', fontWeight: '700' }],
-        'headline-xl': ['48px', { lineHeight: '54px', letterSpacing: '-0.02em', fontWeight: '700' }],
-        'metric-display': ['44px', { lineHeight: '48px', letterSpacing: '-0.02em', fontWeight: '700' }],
-      },
-      boxShadow: {
-        brutal: '2.5px 2.5px 0px 0px #181816',
-        'brutal-sm': '1.5px 1.5px 0px 0px #181816',
-        'brutal-lg': '4px 4px 0px 0px #181816',
-        'brutal-xl': '5px 5px 0px 0px #181816',
-        'brutal-forest': '3.5px 3.5px 0px 0px #13542e',
-        'brutal-terracotta': '3px 3px 0px 0px #c04b12',
-      },
-      spacing: {
-        ...designTokens.spacing,
+  for (const [section, prefix] of Object.entries({ colors: 'color', rounded: 'radius', spacing: 'spacing', shadows: 'shadow', borders: 'border', motion: 'motion' })) {
+    for (const [name, value] of Object.entries(tokens[/** @type {keyof Omit<DesignTokens, 'typography'>} */ (section)])) {
+      variables[`--${prefix}-${name.toLowerCase()}`] = value;
+    }
+  }
+
+  for (const [name, token] of Object.entries(tokens.typography)) {
+    fontFamily[name] = [token.fontFamily, 'sans-serif'];
+    fontSize[name] = [token.fontSize, {
+      lineHeight: token.lineHeight,
+      fontWeight: token.fontWeight,
+      ...(token.letterSpacing ? { letterSpacing: token.letterSpacing } : {}),
+    }];
+    variables[`--font-${name}`] = `${JSON.stringify(token.fontFamily)}, sans-serif`;
+    variables[`--text-${name}`] = token.fontSize;
+    variables[`--leading-${name}`] = token.lineHeight;
+    variables[`--weight-${name}`] = token.fontWeight;
+    if (token.letterSpacing) variables[`--tracking-${name}`] = token.letterSpacing;
+  }
+
+  Object.assign(fontFamily, {
+    clash: fontFamily['headline-md'],
+    jakarta: fontFamily['body-md'],
+    headline: fontFamily['headline-md'],
+    display: fontFamily['headline-md'],
+    body: fontFamily['body-md'],
+    sans: fontFamily['body-md'],
+  });
+
+  return {
+    content: ['./index.html', './src/**/*.{svelte,js,ts,jsx,tsx}'],
+    theme: {
+      // CSS-only tokens must also invalidate Tailwind's configuration hash.
+      marrowVariables: variables,
+      extend: {
+        colors: {
+          ...tokens.colors,
+          'amber-container': tokens.colors['tertiary-container'],
+          'paper-border-variant': tokens.colors['outline-variant'],
+        },
+        fontFamily,
+        fontSize,
+        borderRadius: tokens.rounded,
+        spacing: tokens.spacing,
+        boxShadow: tokens.shadows,
+        transitionTimingFunction: { marrow: tokens.motion['ease-marrow'] },
       },
     },
-  },
-  plugins: [],
-};
+    plugins: [plugin(({ addBase }) => addBase({ ':root': variables }))],
+  };
+}
+
+export default createTailwindConfig();

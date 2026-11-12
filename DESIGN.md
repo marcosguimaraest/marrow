@@ -140,6 +140,21 @@ rounded:
   marrow: 14px
   xl: 1.5rem
   full: 9999px
+shadows:
+  brutal: '2.5px 2.5px 0px var(--color-ink-black)'
+  brutal-sm: '1.5px 1.5px 0px var(--color-ink-black)'
+  brutal-lg: '4px 4px 0px var(--color-ink-black)'
+  brutal-xl: '5px 5px 0px var(--color-ink-black)'
+  brutal-forest: '3.5px 3.5px 0px var(--color-forest-dark)'
+  brutal-terracotta: '3px 3px 0px var(--color-terracotta)'
+borders:
+  stamp: 1.5px
+  stamp-thick: 2px
+  stamp-sm: 1px
+motion:
+  ease-marrow: cubic-bezier(0.16, 1, 0.3, 1)
+  press-duration: 0.08s
+  press-offset: 2px
 spacing:
   gutter: 1rem
   gutter-desktop: 1.5rem
