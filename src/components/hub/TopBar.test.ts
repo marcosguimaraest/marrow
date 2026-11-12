@@ -4,6 +4,18 @@ import { mount, unmount } from 'svelte';
 import TopBar from './TopBar.svelte';
 
 describe('TopBar (Pure Presentational)', () => {
+  it('honors a controlled status and locks all presets for a selected target', () => {
+    const target = document.createElement('div');
+    const onSelectDuration = vi.fn();
+    const comp = mount(TopBar, { target, props: { statusLabel: 'EM PAUSA', durationLocked: true, onSelectDuration } });
+    expect(target.textContent).toContain('EM PAUSA');
+    target.querySelectorAll<HTMLButtonElement>('.mode-btn').forEach(button => {
+      expect(button.disabled).toBe(true);
+      button.click();
+    });
+    expect(onSelectDuration).not.toHaveBeenCalled();
+    unmount(comp);
+  });
   it('renders brand identity and available energy', () => {
     const target = document.createElement('div');
     const comp = mount(TopBar, {

@@ -1,0 +1,323 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mount, tick, unmount } from 'svelte';
+import { get } from 'svelte/store';
+import ExpandedHubView from './ExpandedHubView.svelte';
+import { InMemorySessionRepository } from '../infra/in-memory-session-repository';
+import { InMemoryCategoryRepository } from '../infra/in-memory-category-repository';
+import { InMemoryGoalRepository } from '../infra/in-memory-goal-repository';
+import { InMemoryMilestoneRepository } from '../infra/in-memory-milestone-repository';
+import { WebAudioService } from '../infra/web-audio-service';
+import { SessionService } from '../services/session-service';
+import { createSessionStore } from '../stores/session-store';
+import { createCategoryStore } from '../stores/category-store';
+import { createGoalStore } from '../stores/goal-store';
+import { createMilestoneStore } from '../stores/milestone-store';
+import { createDailyStatsStore } from '../stores/daily-stats-store';
+import { createWindowStore } from '../stores/window-store';
+import { getLocalDateString } from '../domain/date-utils';
+
+const binding = vi.hoisted(() => ({ current: null as unknown as ReturnType<typeof createHarness> }));
+vi.mock('../stores', () => ({
+  get sessionStore() { return binding.current.sessionStore; },
+  get categoryStore() { return binding.current.categoryStore; },
+  get goalStore() { return binding.current.goalStore; },
+  get milestoneStore() { return binding.current.milestoneStore; },
+  get dailyStatsStore() { return binding.current.dailyStatsStore; },
+  get windowStore() { return binding.current.windowStore; },
+  get audioService() { return binding.current.audioService; },
+}));
+
+function createHarness() {
+  const sessions = new InMemorySessionRepository();
+  const categories = new InMemoryCategoryRepository();
+  const goals = new InMemoryGoalRepository(sessions);
+  const milestones = new InMemoryMilestoneRepository(goals, sessions);
+  const audioService = new WebAudioService();
+  const dailyStatsStore = createDailyStatsStore(sessions, categories);
+  const categoryStore = createCategoryStore(categories, () => dailyStatsStore.refresh());
+  const goalStore = createGoalStore(goals);
+  const milestoneStore = createMilestoneStore(milestones, undefined, () => goalStore.refresh());
+  const refresh = async () => { await dailyStatsStore.refresh(); await goalStore.refresh(); await milestoneStore.refresh(); };
+  const service = new SessionService({ repository: sessions, audioService, notificationService: { notify: vi.fn() }, onSessionCompleted: refresh });
+  const sessionStore = createSessionStore(service, refresh);
+  const windowStore = createWindowStore({ toExpandedMode: vi.fn(), minimize: vi.fn() });
+  return { sessions, categories, goals, milestones, audioService, dailyStatsStore, categoryStore, goalStore, milestoneStore, sessionStore, windowStore, service };
+}
+
+describe('ExpandedHubView assembly with real stores and repositories', () => {
+  let harness: ReturnType<typeof createHarness>;
+  let target: HTMLDivElement;
+  let component: ReturnType<typeof mount> | undefined;
+  let milestoneId: string;
+
+  async function settle() { for (let i = 0; i < 20; i++) await tick(); }
+  async function render() { component = mount(ExpandedHubView, { target }); await settle(); }
+  function button(label: string) {
+    const result = Array.from(target.querySelectorAll<HTMLButtonElement>('button')).find(element => {
+      const face = element.cloneNode(true) as HTMLButtonElement;
+      face.querySelectorAll('.material-symbols-outlined').forEach(icon => icon.remove());
+      return face.textContent?.trim() === label || element.getAttribute('aria-label') === label || element.getAttribute('title') === label || element.dataset.tab === label;
+    });
+    expect(result, `button ${label}`).toBeDefined();
+    return result!;
+  }
+  async function click(label: string) { button(label).click(); await settle(); }
+  function space(element: EventTarget = target, init: KeyboardEventInit = {}) {
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true, ...init }));
+  }
+  async function selectTarget() {
+    await click('CICLOS');
+    const card = target.querySelector<HTMLElement>('[data-goal-id="target"] [role="button"]')!;
+    expect(card).not.toBeNull();
+    card.click();
+    await settle();
+  }
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    harness = createHarness();
+    binding.current = harness;
+    target = document.createElement('div');
+    document.body.append(target);
+    const milestone = await harness.milestones.create({ title: 'Lançar Marrow', categoryId: 'cat_study' });
+    milestoneId = milestone.id;
+    await harness.goals.createGoal({ id: 'target', title: 'Estudar arquitetura', categoryId: 'cat_study', type: 'CYCLE', targetDurationSec: 3600, milestoneId });
+    await harness.sessions.save({ id: 'past', mission: 'Leitura anterior', territory: 'ESTUDO_LEITURA', plannedDurationSec: 600, actualFocusSec: 600, pauseDurationSec: 0, shieldEnabled: true, status: 'COMPLETED', date: getLocalDateString(), startedAt: new Date().toISOString(), categoryId: 'cat_study', goalId: 'target' });
+  });
+
+  afterEach(async () => {
+    if (component) await unmount(component);
+    component = undefined;
+    if (harness.service.activeSession) await harness.service.interruptSession();
+    target.remove();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('assembles peripherals, white center stage, real daily energy and accurate version', async () => {
+    await render();
+    expect(target.querySelector('[aria-label="Painel Central de Foco"]')).not.toBeNull();
+    expect(target.textContent).toContain('05h 50m');
+    expect(target.textContent).toContain('v0.1.0');
+    expect(target.querySelector('[data-testid="timer-display"]')?.textContent).toContain('45:00');
+  });
+
+  it.each(['click', 'space'])('starts a target through %s with its remaining duration and category despite an unrelated category selection', async trigger => {
+    await render();
+    await selectTarget();
+    expect(get(harness.goalStore).selectedGoalId).toBe('target');
+    harness.categoryStore.selectCategory('cat_dev');
+    await settle();
+    expect(target.textContent).toContain('Lançar Marrow');
+    expect(target.textContent).toContain('0 de 1 metas concluídas');
+    expect(target.querySelector('[data-testid="timer-display"]')?.textContent).toContain('50:00');
+    target.querySelectorAll<HTMLButtonElement>('.mode-btn').forEach(preset => expect(preset.disabled).toBe(true));
+    await click('AJUSTES');
+    expect(target.querySelector<HTMLInputElement>('[id$="-focus-duration"]')?.disabled).toBe(true);
+    await click('Fechar painel');
+    if (trigger === 'click') await click('INICIAR FOCO (50 MIN)'); else { space(); await settle(); }
+    expect(harness.service.activeSession).toMatchObject({ goalId: 'target', categoryId: 'cat_study', plannedDurationSec: 3000 });
+    expect(get(harness.windowStore)).toBe('ACTIVE_SESSION');
+    expect((await harness.sessions.findAll())).toHaveLength(2);
+  });
+
+  it('reactively updates a target duration and unlink restores free category and 45 minutes', async () => {
+    await render(); await selectTarget();
+    await harness.sessions.save({ ...(await harness.sessions.findById('past'))!, actualFocusSec: 1200 });
+    await harness.goalStore.refresh(); await settle();
+    expect(target.querySelector('[data-testid="timer-display"]')?.textContent).toContain('40:00');
+    await click('Desvincular Meta');
+    expect(get(harness.goalStore).selectedGoalId).toBeNull();
+    expect(target.querySelector('[data-testid="timer-display"]')?.textContent).toContain('45:00');
+    target.querySelectorAll<HTMLButtonElement>('.mode-btn').forEach(preset => expect(preset.disabled).toBe(false));
+  });
+
+  it('clears a selected target when refreshed progress reaches completion', async () => {
+    await render(); await selectTarget();
+    await harness.sessions.save({ ...(await harness.sessions.findById('past'))!, actualFocusSec: 3600 });
+    await harness.goalStore.refresh(); await settle();
+    expect(get(harness.goalStore).selectedGoalId).toBeNull();
+  });
+
+  it('returns to an existing active session without starting another timer and preserves pause, resume and finish', async () => {
+    await render();
+    space(); await settle();
+    const id = harness.service.activeSession!.id;
+    await harness.windowStore.toHub();
+    await click('VOLTAR AO FOCO');
+    space(); await settle();
+    expect(harness.service.activeSession!.id).toBe(id);
+    expect((await harness.sessions.findAll())).toHaveLength(2);
+    await click('PAUSA 10 MIN');
+    expect(harness.service.isPaused).toBe(true);
+    expect(target.textContent).toContain('EM PAUSA');
+    await click('RETOMAR');
+    expect(harness.service.isPaused).toBe(false);
+    await click('CONCLUIR BLOCO');
+    expect(harness.service.activeSession).toBeNull();
+    expect((await harness.sessions.findById(id))?.status).toBe('COMPLETED');
+  });
+
+  it('ignores repeated, modified and bubbling keys from interactive ancestors', async () => {
+    await render();
+    space(target, { repeat: true }); space(target, { ctrlKey: true }); space(target, { altKey: true }); space(target, { metaKey: true }); space(target, { shiftKey: true });
+    for (const markup of ['<input>', '<textarea></textarea>', '<select><option>x</option></select>', '<button><span>x</span></button>', '<a href="#"><span>x</span></a>', '<div contenteditable="true"><span>x</span></div>', '<div role="button"><span>x</span></div>', '<div role="dialog"><span>x</span></div>', '<div role="menu"><span>x</span></div>']) {
+      const host = document.createElement('div'); host.innerHTML = markup; target.append(host);
+      space(host.querySelector('span') ?? host.firstElementChild!);
+      host.remove();
+    }
+    await settle();
+    expect(harness.service.activeSession).toBeNull();
+    space(); await settle();
+    expect(harness.service.activeSession).not.toBeNull();
+  });
+
+  it('suppresses the global shortcut while setup or a create modal is open, including background events', async () => {
+    await render(); await click('AJUSTES');
+    space(); await settle(); expect(harness.service.activeSession).toBeNull();
+    const mission = target.querySelector<HTMLInputElement>('[id$="-focus-mission"]')!;
+    mission.value = 'Escrever proposta'; mission.dispatchEvent(new Event('input', { bubbles: true })); space(mission);
+    await click('Fechar painel'); await click('CICLOS'); await click('+ NOVA META');
+    space(); await settle(); expect(harness.service.activeSession).toBeNull();
+    button('Fechar').click(); await settle();
+    space(); await settle(); expect(harness.service.activeSession?.mission).toBe('Escrever proposta');
+  });
+
+  it('preserves goal and milestone edit modal initialization across repeated openings and saves', async () => {
+    await render(); await click('CICLOS');
+    await click('Abrir menu da meta: Estudar arquitetura'); await click('EDITAR META');
+    const input = target.querySelector<HTMLInputElement>('#goal-title-input')!;
+    expect(input.value).toBe('Estudar arquitetura');
+    input.value = 'Estudar contratos'; input.dispatchEvent(new Event('input', { bubbles: true }));
+    space(); await click('Salvar Alterações');
+    expect((await harness.goals.findById('target'))?.title).toBe('Estudar contratos');
+    await click('Abrir menu da meta: Estudar contratos'); await click('EDITAR META');
+    expect(target.querySelector<HTMLInputElement>('#goal-title-input')!.value).toBe('Estudar contratos');
+    await click('Fechar');
+    await click('MARCOS'); await click('Abrir menu do marco: Lançar Marrow'); await click('EDITAR MARCO');
+    expect(target.querySelector<HTMLInputElement>('#ms-title-input')!.value).toBe('Lançar Marrow');
+    await click('Fechar'); await click('+ NOVO MARCO');
+    expect(target.querySelector<HTMLInputElement>('#ms-title-input')!.value).toBe('');
+    expect(harness.service.activeSession).toBeNull();
+  });
+
+  it('shows loading failures, retries initialization, and guards concurrent start attempts with a visible retryable error', async () => {
+    const init = vi.spyOn(harness.categoryStore, 'init').mockRejectedValueOnce(new Error('database unavailable'));
+    await render();
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain('database unavailable');
+    space(); await settle(); expect(harness.service.activeSession).toBeNull();
+    await click('TENTAR NOVAMENTE'); expect(init).toHaveBeenCalledTimes(2);
+    let rejectSave!: (error: Error) => void;
+    vi.spyOn(harness.sessions, 'save').mockImplementationOnce(() => new Promise((_, reject) => { rejectSave = reject; }));
+    space(); space(); await settle();
+    expect(button('INICIAR FOCO').disabled).toBe(true);
+    rejectSave(new Error('disk busy')); await settle();
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain('disk busy');
+    expect(button('INICIAR FOCO').disabled).toBe(false);
+    await click('INICIAR FOCO');
+    expect(harness.service.activeSession).not.toBeNull();
+    expect((await harness.sessions.findAll())).toHaveLength(2);
+  });
+
+  it('connects dashboard statistics, history resume, cycle filtering, setup controls and real audio mute', async () => {
+    await harness.sessions.save({ ...(await harness.sessions.findById('past'))!, id: 'interrupted', mission: 'Continuar leitura', status: 'INTERRUPTED', actualFocusSec: 120, plannedDurationSec: 900, goalId: undefined });
+    await render();
+    await click('DASHBOARD');
+    expect(target.querySelector('[role="dialog"]')?.textContent).toContain('FOCO DO DIA');
+    expect(target.querySelector('[role="dialog"]')?.textContent).toContain('12m');
+    await click('Fechar painel'); await click('HISTÓRICO');
+    await click('Retomar: Continuar leitura');
+    expect(harness.service.activeSession?.id).toBe('interrupted');
+    expect(get(harness.windowStore)).toBe('ACTIVE_SESSION');
+    await click('AJUSTES');
+    expect(target.querySelector('[id$="-focus-mission"]')).not.toBeNull();
+    await click('Fechar painel');
+    target.querySelector<HTMLButtonElement>('[title="Silenciar som"]')!.click(); await settle();
+    expect(harness.audioService.isMuted()).toBe(true);
+    await unmount(component!); component = undefined; await render();
+    expect(target.querySelector('[title="Ativar som"]')).not.toBeNull();
+    await click('CICLOS'); expect(get(harness.goalStore).activeFilter).toBe('CYCLE');
+    expect(target.querySelector('[aria-label="Painel de Metas e Marcos"]')?.getAttribute('aria-hidden')).toBe('false');
+  });
+
+  it('starts a free custom block with the configured mission, category and shield, then confirms interruption', async () => {
+    await render(); await click('AJUSTES');
+    await click('Selecionar categoria: ESTUDO & LEITURA');
+    const mission = target.querySelector<HTMLInputElement>('[id$="-focus-mission"]')!;
+    mission.value = 'Ler o capítulo'; mission.dispatchEvent(new Event('input', { bubbles: true }));
+    const duration = target.querySelector<HTMLInputElement>('[id$="-focus-duration"]')!;
+    duration.value = '65'; duration.dispatchEvent(new Event('change', { bubbles: true }));
+    const shield = target.querySelector<HTMLInputElement>('[id$="-focus-shield"]')!;
+    shield.checked = false; shield.dispatchEvent(new Event('change', { bubbles: true }));
+    await click('Fechar painel'); await click('INICIAR FOCO');
+    expect(harness.service.activeSession).toMatchObject({ mission: 'Ler o capítulo', categoryId: 'cat_study', plannedDurationSec: 3900, shieldEnabled: false });
+    await click('AJUSTES');
+    const nextDuration = target.querySelector<HTMLInputElement>('[id$="-focus-duration"]')!;
+    nextDuration.value = '25'; nextDuration.dispatchEvent(new Event('change', { bubbles: true }));
+    const nextShield = target.querySelector<HTMLInputElement>('[id$="-focus-shield"]')!;
+    nextShield.checked = true; nextShield.dispatchEvent(new Event('change', { bubbles: true }));
+    await click('Fechar painel');
+    expect(target.textContent).not.toContain('ESCUDO ATIVO');
+    expect(target.querySelectorAll('.mode-btn[aria-pressed="true"]')).toHaveLength(0);
+    target.querySelectorAll<HTMLButtonElement>('.mode-btn').forEach(preset => expect(preset.disabled).toBe(true));
+    expect(target.querySelector('[data-testid="timer-display"]')?.textContent).toContain('65:00');
+    await click('INTERROMPER'); space(); await settle();
+    expect(harness.service.activeSession).not.toBeNull();
+    const id = harness.service.activeSession!.id;
+    await click('Interromper Sessão');
+    expect(harness.service.activeSession).toBeNull();
+    expect((await harness.sessions.findById(id))?.status).toBe('INTERRUPTED');
+  });
+
+  it('protects default and linked categories, then creates, edits and deactivates an unlinked category', async () => {
+    const category = await harness.categories.createCategory({ name: 'Pesquisa', icon: 'science' });
+    await harness.goals.updateGoal('target', { categoryId: category.id });
+    await render(); await click('AJUSTES');
+    await click('Desativar categoria: CÓDIGO & DEV');
+    expect(target.textContent).toContain('CATEGORIA PADRÃO');
+    space(); await click('Entendido');
+    await click('Desativar categoria: PESQUISA');
+    expect(target.textContent).toContain('BLOQUEIO DE CATEGORIA');
+    expect(target.textContent).toContain('Estudar arquitetura');
+    await click('Entendido'); await click('NOVA CATEGORIA');
+    const name = target.querySelector<HTMLInputElement>('#cat-name-input') ?? target.querySelector<HTMLInputElement>('input[placeholder*="Ex."]')!;
+    name.value = 'Arquivo'; name.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    await click('Criar Categoria');
+    const created = (await harness.categories.findAll()).find(item => item.name === 'ARQUIVO')!;
+    expect(created).toBeDefined();
+    await click('Editar categoria: ARQUIVO');
+    const edit = target.querySelector<HTMLInputElement>('#cat-name-input') ?? target.querySelector<HTMLInputElement>('input[placeholder*="Ex."]')!;
+    expect(edit.value).toBe('ARQUIVO');
+    edit.value = 'Notas'; edit.dispatchEvent(new Event('input', { bubbles: true }));
+    await click('Salvar Alterações');
+    expect((await harness.categories.findById(created.id))?.name).toBe('NOTAS');
+    await click('Desativar categoria: NOTAS'); await click('Desativar Categoria');
+    expect((await harness.categories.findById(created.id))?.isActive).toBe(false);
+    expect(harness.service.activeSession).toBeNull();
+  });
+
+  it('connects goal and milestone context status, linking and deactivation actions; Escape closes the menu', async () => {
+    await render(); await selectTarget();
+    await click('Abrir menu da meta: Estudar arquitetura');
+    target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await settle();
+    expect(target.querySelector('[role="menu"]')).toBeNull();
+    await click('Abrir menu da meta: Estudar arquitetura'); await click('CONCLUIR META');
+    expect(get(harness.goalStore).selectedGoalId).toBeNull();
+    expect((await harness.goals.findById('target'))?.status).toBe('COMPLETED');
+    await click('Abrir menu da meta: Estudar arquitetura'); await click('REABRIR META');
+    expect((await harness.goals.findById('target'))?.status).toBe('ACTIVE');
+    await click('MARCOS'); await click('Abrir menu do marco: Lançar Marrow'); await click('VINCULAR META');
+    expect(target.querySelector<HTMLSelectElement>('#goal-ms-select')!.value).toBe(milestoneId);
+    await click('Fechar');
+    await click('Abrir menu do marco: Lançar Marrow'); await click('CONCLUIR MARCO');
+    expect((await harness.goals.findById('target'))?.status).toBe('COMPLETED');
+    await click('CONCLUÍDOS'); await click('Abrir menu do marco: Lançar Marrow'); await click('REABRIR MARCO');
+    await click('ATIVOS'); await click('Abrir menu do marco: Lançar Marrow'); await click('DESATIVAR MARCO'); await click('Desativar Marco');
+    expect((await harness.milestones.findById(milestoneId))?.isActive).toBe(false);
+    expect((await harness.goals.findById('target'))?.isActive).not.toBe(false);
+    await click('METAS'); await click('Abrir menu da meta: Estudar arquitetura'); await click('DESATIVAR META'); await click('Desativar Meta');
+    expect((await harness.goals.findById('target'))?.isActive).toBe(false);
+  });
+});

@@ -36,6 +36,7 @@ describe('BrandMonument (Pure Presentational)', () => {
     expect(target.textContent).toContain('OCULTAR METAS & MARCOS');
 
     const btn = target.querySelector('button');
+    expect(btn?.getAttribute('aria-expanded')).toBe('true');
     btn?.click();
     expect(onToggleDrawer).toHaveBeenCalledTimes(1);
 

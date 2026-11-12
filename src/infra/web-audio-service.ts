@@ -2,19 +2,29 @@ import type { IAudioService } from '../domain/audio-service';
 
 export class WebAudioService implements IAudioService {
   private ctx: AudioContext | null = null;
+  private muted = false;
+
+  isMuted(): boolean {
+    return this.muted;
+  }
+
+  toggleMuted(): boolean {
+    this.muted = !this.muted;
+    return this.muted;
+  }
 
   private getAudioContext(): AudioContext | null {
-    if (typeof window === 'undefined') return null;
-    if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (AudioCtx) {
-        this.ctx = new AudioCtx();
+    if (this.muted || typeof window === 'undefined') return null;
+    try {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtx) this.ctx = new AudioCtx();
       }
+      if (this.ctx?.state === 'suspended') void this.ctx.resume().catch(() => {});
+      return this.ctx;
+    } catch {
+      return null;
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume();
-    }
-    return this.ctx;
   }
 
   playHonk(): void {

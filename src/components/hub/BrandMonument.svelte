@@ -2,12 +2,14 @@
   interface Props {
     isDrawerOpen?: boolean;
     goalsCount?: number;
+    drawerId?: string;
     onToggleDrawer?: () => void;
   }
 
   let {
     isDrawerOpen = false,
     goalsCount = 0,
+    drawerId,
     onToggleDrawer,
   }: Props = $props();
 </script>
@@ -16,8 +18,10 @@
   <!-- Toggle Button for Split-Plane Goals Drawer -->
   <button
     type="button"
-    class="btn-press inline-flex items-center gap-2 mb-3 px-4 py-1.5 rounded-full border border-ink-black [box-shadow:2px_2px_0px_#181816] transition-all cursor-pointer font-label-md text-label-md font-bold uppercase tracking-wider text-ink-black {isDrawerOpen ? 'bg-surface-container-high' : 'bg-surface-bright hover:bg-surface-container'}"
+    class="btn-press inline-flex items-center gap-2 mb-3 px-4 py-1.5 rounded-full border border-ink-black shadow-brutal-sm transition-all cursor-pointer font-label-md text-label-md font-bold uppercase tracking-wider text-ink-black {isDrawerOpen ? 'bg-surface-container-high' : 'bg-surface-bright hover:bg-surface-container'}"
     onclick={() => onToggleDrawer?.()}
+    aria-expanded={isDrawerOpen}
+    aria-controls={drawerId}
   >
     {#if isDrawerOpen}
       <span>✕</span>

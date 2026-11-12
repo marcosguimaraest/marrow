@@ -4,6 +4,18 @@ import { mount, unmount } from 'svelte';
 import BottomBar from './BottomBar.svelte';
 
 describe('BottomBar (Pure Presentational)', () => {
+  it('renders a disabled controlled return action and the package version by default', () => {
+    const target = document.createElement('div');
+    const onStartFocus = vi.fn();
+    const comp = mount(BottomBar, { target, props: { startLabel: 'VOLTAR AO FOCO', disabled: true, onStartFocus } });
+    const button = target.querySelector<HTMLButtonElement>('button.group')!;
+    expect(button.textContent).toContain('VOLTAR AO FOCO');
+    expect(button.disabled).toBe(true);
+    button.click();
+    expect(onStartFocus).not.toHaveBeenCalled();
+    expect(target.textContent).toContain('v0.1.0');
+    unmount(comp);
+  });
   it('renders action buttons and navigation items', () => {
     const target = document.createElement('div');
     const comp = mount(BottomBar, {
