@@ -259,7 +259,7 @@
 
 <svelte:window onkeydown={handleKeydown} onclick={() => closeContextMenu()} />
 
-<main class="relative mx-auto flex min-h-screen w-full max-w-screen-2xl flex-col bg-surface-bright p-5 text-ink-black md:p-8">
+<main class="hub-screen relative mx-auto flex min-h-screen w-full max-w-screen-2xl flex-col bg-surface-bright p-5 text-ink-black md:p-8">
   <TopBar
     availableTimeFormatted={`${$dailyStatsStore.stats.formattedRemainingEnergy} RESTANTES`}
     selectedDurationMin={activeSession ? activeSession.plannedDurationSec / 60 : durationMin}
@@ -396,3 +396,9 @@
   onConfirm={() => perform(confirmation?.action ?? (() => {}))}
   onClose={() => confirmation = null}
 />
+
+<style>
+  @media (min-width: 768px) and (max-height: 850px) {
+    .hub-screen { padding: 1.5rem; }
+  }
+</style>

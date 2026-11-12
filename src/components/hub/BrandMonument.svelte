@@ -42,3 +42,14 @@
     Sua atenção é o osso. <span class="text-terracotta font-semibold">Não entregue aos algoritmos.</span>
   </p>
 </div>
+
+<style>
+  @media (min-width: 768px) and (max-height: 850px) {
+    h1 {
+      font-family: var(--font-headline-lg);
+      font-size: var(--text-headline-lg);
+      margin-bottom: 0.5rem;
+    }
+    button { margin-bottom: 0.5rem; }
+  }
+</style>

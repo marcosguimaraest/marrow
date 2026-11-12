@@ -10,7 +10,7 @@
   }: Props = $props();
 </script>
 
-<div class="relative w-64 h-64 md:w-80 md:h-80 flex items-center justify-center mb-6">
+<div class="kinetic-clock relative w-64 h-64 md:w-80 md:h-80 flex items-center justify-center mb-6">
   <!-- Subtle Radial Calibration Circles & Kinetic Accents -->
   <svg class="absolute inset-0 w-full h-full pointer-events-none" fill="none" viewBox="0 0 320 320">
     <!-- Outer segmented tick circle -->
@@ -27,7 +27,7 @@
   </svg>
 
   <!-- Center Dial Face -->
-  <div class="relative w-40 h-40 md:w-48 md:h-48 bg-surface-bright rounded-full border-2 border-ink-black shadow-brutal-lg flex flex-col items-center justify-center z-10">
+  <div class="clock-face relative w-40 h-40 md:w-48 md:h-48 bg-surface-bright rounded-full border-2 border-ink-black shadow-brutal-lg flex flex-col items-center justify-center z-10">
     <div class="font-metric-display text-metric-display text-ink-black tracking-tight font-bold" data-testid="timer-display">
       {formattedTime}
     </div>
@@ -36,3 +36,10 @@
     </span>
   </div>
 </div>
+
+<style>
+  @media (min-width: 768px) and (max-height: 850px) {
+    .kinetic-clock { width: 16rem; height: 16rem; margin-bottom: 0.75rem; }
+    .clock-face { width: 10rem; height: 10rem; }
+  }
+</style>

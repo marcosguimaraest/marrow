@@ -56,5 +56,11 @@
     {/if}
   </section>
 {:else}
-  <p class="mt-4 text-center font-label-md text-label-md text-on-surface-variant">{categoryName || 'FOCO LIVRE'} · ESCOLHA UMA MISSÃO E COMECE</p>
+  <p class="free-focus-message mt-4 text-center font-label-md text-label-md text-on-surface-variant">{categoryName || 'FOCO LIVRE'} · ESCOLHA UMA MISSÃO E COMECE</p>
 {/if}
+
+<style>
+  @media (min-width: 768px) and (max-height: 850px) {
+    .free-focus-message { margin-top: 0.5rem; }
+  }
+</style>

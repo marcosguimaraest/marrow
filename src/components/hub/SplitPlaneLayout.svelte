@@ -10,13 +10,15 @@
   let { isDrawerOpen = false, drawer, children }: Props = $props();
 </script>
 
-<div class="relative flex w-full flex-1 items-center justify-center py-6">
+<div class="split-plane relative flex w-full flex-1 items-center justify-center py-6">
+  <div class="pointer-events-none absolute inset-0 overflow-hidden">
   <svg data-reticle aria-hidden="true" focusable="false" viewBox="0 0 1000 1000" fill="none" class="pointer-events-none absolute left-1/2 top-1/2 w-full max-w-[900px] -translate-x-1/2 -translate-y-1/2 text-ink-black opacity-[0.035]">
     <circle cx="500" cy="500" r="480" stroke="currentColor" stroke-width="2" stroke-dasharray="8 12" />
     <circle cx="500" cy="500" r="360" stroke="currentColor" stroke-width="1.5" />
     <line x1="500" y1="0" x2="500" y2="1000" stroke="currentColor" stroke-dasharray="4 8" />
     <line x1="0" y1="500" x2="1000" y2="500" stroke="currentColor" stroke-dasharray="4 8" />
   </svg>
+  </div>
 
   <div class="stage-inner relative z-10" class:drawer-open={isDrawerOpen}>
     <aside aria-label="Painel de Metas e Marcos" aria-hidden={!isDrawerOpen} inert={!isDrawerOpen} class="planning-plane">
@@ -101,5 +103,11 @@
     .stage-inner, .planning-plane {
       transition: none;
     }
+  }
+
+  @media (min-width: 768px) and (max-height: 850px) {
+    .split-plane { padding-block: 0.75rem; }
+    .clock-plane { padding: 0; }
+    .stage-inner { min-height: 24rem; }
   }
 </style>
