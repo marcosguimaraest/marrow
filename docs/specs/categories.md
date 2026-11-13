@@ -49,3 +49,8 @@ CREATE TABLE IF NOT EXISTS categories (
 2. `cat_dev` (`CÓDIGO & DEV` / `terminal`)
 3. `cat_writing` (`ESCRITA & ZINE` / `history_edu`)
 4. `cat_study` (`ESTUDO & LEITURA` / `menu_book`)
+
+## 6. Apresentação do Formulário de Criação e Edição
+- O modal tem duas etapas explícitas: informar o nome e escolher um ícone entre os quinze identificadores já disponíveis.
+- Avançar, voltar e escolher um ícone preservam o rascunho sem salvar. A gravação acontece apenas pela ação de salvar na etapa de ícone.
+- Edição inicia com os valores atuais da categoria. A navegação das etapas não adiciona confirmação nem uma região própria de rolagem.

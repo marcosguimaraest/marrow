@@ -89,3 +89,9 @@ CREATE INDEX IF NOT EXISTS idx_milestones_category_id ON milestones (category_id
 - **Prazo Contínuo Elegante:** A data do marco é exibida em tipografia limpa no cabeçalho (ex.: `25 out — 02 nov` ou `15 nov`), sem molduras ou emojis excessivos.
 - **Corpo Inferior Branco com Barra Slim:** Exibe total acumulado (`⏱ 14h 20m`), metas cumpridas (`3 / 5 metas`) e progresso slim. `MilestoneCard.svelte` é puro; o container controla expansão e ações por callbacks.
 - **Interação Desacoplada (Menu de Contexto):** Clique esquerdo expande/recolhe a lista de metas vinculadas. Clique direito (`contextmenu`) abre o menu com "Vincular Meta", "Editar Marco", "Concluir Marco" e "Desativar Marco".
+
+## 6. Apresentação do Formulário de Criação e Edição
+- O editor usa duas colunas: título, descrição, categoria opcional e prazo ficam na principal; as quatro cores ficam na lateral.
+- Durante a edição, os quatro estados de ciclo de vida ficam na lateral, junto ao aviso de que a mudança é aplicada às metas vinculadas. Na criação, esses controles não aparecem.
+- As ações ficam no rodapé do cartão e os campos não recebem uma região própria de rolagem.
+- A apresentação não consulta progresso adicional nem cria uma prévia de progresso; mostra apenas valores já presentes no formulário.

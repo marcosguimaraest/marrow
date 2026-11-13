@@ -124,3 +124,8 @@ CREATE INDEX IF NOT EXISTS idx_goals_status ON goals (status);
 - **Exibição Contextual do Milestone Pai:** Caso a meta esteja vinculada a um marco/milestone (`goal.milestoneId`), exibe-se um box lateral integrado com o título, percentual de conclusão e contador de metas do marco.
 - **Amarração de Duração ao Tempo Restante:** O bloco usa `goalRemainingMin = ceil(max(0, targetDurationSec - accumulatedSec) / 60)`. O botão reflete a duração (`INICIAR FOCO (X MIN)`), e os presets ficam bloqueados.
 - **Desvinculação Rápida:** Um botão "Desvincular Meta" restaura a qualquer momento o seletor padrão de categorias e a duração padrão de 45 minutos.
+
+## 8. Apresentação do Formulário de Criação e Edição
+- O modal distribui título, descrição, milestone e categoria na coluna esquerda; tipo, duração alvo e as quatro cores de meta ficam na coluna direita.
+- Milestone e categoria usam seletores compactos. Escolher um milestone que tenha categoria aplica a categoria correspondente, preservando o comportamento existente.
+- Ações de salvar e cancelar permanecem juntas no rodapé do cartão, fora das colunas do formulário. O conteúdo não cria uma região própria de rolagem.
