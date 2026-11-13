@@ -80,3 +80,7 @@ CREATE INDEX IF NOT EXISTS idx_sessions_goal_id ON sessions (goal_id);
    - Durante a pausa técnica, o usuário conta com ação direta para selar o bloco e retornar ao Hub sem necessidade de retomar o foco.
 7. **Recuperação Global de Sessões (`findAll`):**
    - Disponibiliza todas as sessões registradas ordenadas cronologicamente (`ORDER BY started_at ASC`), permitindo a agregação multi-dia de horas acumuladas em domínios de longo prazo (como Milestones).
+8. **Controle em Janela Única:**
+   - `sessionStore` chama diretamente `SessionService`; não existe bridge nem store de widget.
+   - Iniciar/retomar abre a concentração em `main`. Voltar ao Hub preserva a sessão e seus controles.
+   - Havendo sessão ativa, iniciar apenas retorna à concentração. Atalhos respeitam carregamento, diálogos e campos de edição.

@@ -3,6 +3,8 @@
 ## Status
 Aceito
 
+> A identidade visual foi superada pelo [ADR 0016](0016-neo-brutalism-pure-composable-hub-and-single-window.md). Os contratos de metas/categorias permanecem vigentes.
+
 ## Contexto
 O design original do Marrow evoluiu para a fundação **Analog Brutalism** (definida em `marrow_design/stitch_design_system_foundation`), integrando uma estética de caderno artesanal zine e papel milimetrado com alta disciplina tipográfica. Além da identidade visual, o produto necessitava de suporte para categorização dinâmica do tempo de trabalho (substituindo o enum rígido de 4 territórios fixos) e de um sistema de metas deliberadas com diferentes horizontes de tempo (fixas diárias, diárias pontuais e de ciclo).
 

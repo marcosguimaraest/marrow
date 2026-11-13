@@ -81,11 +81,11 @@ CREATE INDEX IF NOT EXISTS idx_milestones_category_id ON milestones (category_id
 4. **Ocultação de Metas Desativadas:** Metas vinculadas a marcos arquivados ou abandonados são automaticamente omitidas da listagem ativa do dia.
 
 ## 5. Apresentação Visual Bicolor e Paleta Recomendada
-- **Cabeçalho Bicolor com Paleta Selecionada:** Cada Milestone possui uma cor de destaque no cabeçalho configurável pelo usuário no modal entre 4 opções recomendadas da paleta Analog Brutalism:
-  - `FOREST` (Verde Floresta denso `#0d3721`)
-  - `AMBER` (Âmbar Ouro `#e8a928`)
-  - `TERRACOTTA` (Terracota `#9b4511`)
-  - `INK` (Nanquim Noturno `#1c1c17`)
+- **Cabeçalho Bicolor com Paleta Selecionada:** Cor configurável no modal com tokens Neo-Brutalism Pure de `DESIGN.md`:
+  - `FOREST` (Verde Floresta `#13542e`)
+  - `AMBER` (Âmbar Ouro `#f2a900`)
+  - `TERRACOTTA` (Terracota `#c04b12`)
+  - `INK` (Preto Nanquim `#181816`)
 - **Prazo Contínuo Elegante:** A data do marco é exibida em tipografia limpa no cabeçalho (ex.: `25 out — 02 nov` ou `15 nov`), sem molduras ou emojis excessivos.
-- **Corpo Inferior em Papel com Barra Slim:** Exibe o total acumulado (`⏱ 14h 20m`), metas cumpridas (`3 / 5 metas`) e barra de progresso slim geométrica.
+- **Corpo Inferior Branco com Barra Slim:** Exibe total acumulado (`⏱ 14h 20m`), metas cumpridas (`3 / 5 metas`) e progresso slim. `MilestoneCard.svelte` é puro; o container controla expansão e ações por callbacks.
 - **Interação Desacoplada (Menu de Contexto):** Clique esquerdo expande/recolhe a lista de metas vinculadas. Clique direito (`contextmenu`) abre o menu com "Vincular Meta", "Editar Marco", "Concluir Marco" e "Desativar Marco".

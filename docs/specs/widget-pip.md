@@ -1,35 +1,20 @@
-# Especificação: Janela Secundária do Widget (Picture-in-Picture)
+# Especificação: Janela Única e Retirada do PiP
 
-## 1. Visão Geral
-O Mini Widget do Marrow é implementado como uma janela secundária dedicada (`WebviewWindow: "widget"`), desacoplada da janela principal (`main`). Ele opera como um overlay Picture-in-Picture (PiP) flutuante formatado como um card único, minimalista e contínuo, inspirado no estilo da Sessão de Concentração do Windows e do PiP do WhatsApp.
+O PiP foi retirado conforme [ADR 0016](../adr/0016-neo-brutalism-pure-composable-hub-and-single-window.md). Este arquivo mantém o endereço histórico; os comportamentos anteriores estão nos ADRs 0009 e 0013, agora superados.
 
-## 2. Características da Janela
-- **Dimensões e Restrições:** 380px de largura por 340px de altura (tamanho mínimo 360x320px sem barras de rolagem).
-- **Sem Molduras do SO e Cantos Arredondados:** `decorations: false` e `transparent: true`. O card possui bordas arredondadas suaves (`rounded-[18px]`), `overflow: hidden`, sombra suave e superfície contínua integrada (sem divisórias de barra de título artificial), com região de arrasto (`data-tauri-drag-region`).
-- **Restrições de Janela:** `resizable: false`, `maximizable: false`, `minimizable: false`.
-- **Ocultada da Barra de Tarefas:** `skipTaskbar: true`.
-- **Fixação no Topo Permanente:** `alwaysOnTop: true` por padrão, sem poluição de botão manual de pin no layout.
-- **Prevenção de Roubo de Foco (`WS_EX_NOACTIVATE`):** A janela é configurada com `setFocusable(false)` / `focusable: false`. O usuário pode interagir com os controles ou arrastar a janela sem desviar o teclado de editores e aplicativos de trabalho.
+## Contrato Atual
 
-## 3. Posicionamento e Persistência
-- **Posição Inicial PiP:** Calculada dinamicamente no canto inferior direito da tela principal com base na `workArea` do `primaryMonitor` (descontando a barra de tarefas do Windows) com margem de 20px.
-- **Movimentação Livre:** O usuário pode arrastar o widget para qualquer monitor ou ponto da tela.
-- **Persistência de Coordenadas:** Eventos `onMoved` gravam as coordenadas `(x, y)` em `localStorage` (`marrow_widget_coords`). Reaberturas subsequentes restauram a posição manual do usuário.
+- `tauri.conf.json` declara somente `main`; capacidades nativas são concedidas somente a ela.
+- `IWindowManager` expõe `toExpandedMode()` e `minimize()`. Restaurar desminimiza, mostra e foca a janela principal.
+- `windowStore` mantém `HUB` ou `ACTIVE_SESSION`. Início/retomada abrem a concentração em `main`.
+- A sessão continua ao voltar ao Hub, perder foco ou minimizar. Pausa, retomada, conclusão e interrupção usam diretamente `sessionStore` e `SessionService`.
+- O menu da bandeja oferece Abrir Marrow e Sair. Clique na bandeja ou reabertura por instância única restaura `main`.
+- Não há `MiniWidgetView`, janela `widget`, métodos de PiP, coordenadas/fixação/pílula ou bridge cross-window.
 
-## 4. Controles Minimalistas do Card
-O topo do card é integrado organicamente à superfície e possui apenas dois controles nas extremidades:
-- **Expandir / Voltar para a Janela Principal (Topo Esquerdo):** Botão `open_in_full` que oculta o widget (`hide()`), restaura a janela principal (`show()`) e transfere o foco (`setFocus()`).
-- **Título Contextual (Centro):** Indicador visual de pulso e nome da categoria ativa ou 'Sessão de Concentração', com região de arrasto (`data-tauri-drag-region`).
-- **Fechar / Ocultar para Bandeja (Topo Direito):** Botão `close` que oculta o widget (`hide()`), mantendo a sessão de foco e o temporizador ativos em segundo plano sem qualquer interrupção.
+## Verificação
 
-## 5. Ciclo de Vida e Reabertura
-- **Substituição Visual e Coexistência com o Hub:** Ao clicar em "Iniciar Concentração" ou "Retomar Bloco" no Hub, a janela do widget é exibida de forma atômica via comando Rust `show_widget_window`. O usuário tem a flexibilidade de manter a tela principal aberta no Hub Inicial enquanto a secundária (Widget PiP) exibe o cronômetro no canto da tela, através da opção de manter janelas coexistindo (`keep_main` / `keep_widget`).
-- **Preservação de Estado da Janela Principal:** Durante a execução em segundo plano, a janela principal pode alternar livremente entre `ExpandedHubView` e `ActiveSessionView` sem interromper a contagem do foco. Ao retornar via "Expandir" (`expand_from_widget_window`), ela reaparece instantaneamente na sessão ativa (`ActiveSessionView`) sem telas em branco.
-- **Bandeja do Sistema (Tray):** Ícone na bandeja do Windows com opções de menu para abrir a janela principal, abrir o modo widget ou sair do app.
-- **Single Instance:** Caso o usuário acione o atalho do Marrow enquanto uma sessão estiver ativa, a instância em execução detecta a sessão e exibe o widget. Caso a sessão tenha finalizado, restaura a janela principal.
-
-## 6. Sincronização entre Janelas (DIP)
-- **Host Engine:** A janela principal mantém o `SessionService`, SQLite, áudio e notificações.
-- **Bridge de Eventos:** Implementada via `ICrossWindowBridge`:
-  - `TauriCrossWindowBridge`: Utiliza `@tauri-apps/api/event` (`marrow://session-sync-state` e `marrow://session-sync-action`).
-  - `InMemoryCrossWindowBridge`: Permite testes unitários rápidos e determinísticos com Vitest.
+- `tests/single-window-config.test.js`: somente `main` em configuração/capacidades e ausência de caminhos nativos de widget.
+- `src/infra/tauri-window-adapter.test.ts`: restauração/minimização, limites nativos e fallback web.
+- `src/stores/window-store.test.ts` e `session-store.test.ts`: navegação e ações diretas.
+- `cargo check --offline --manifest-path src-tauri/Cargo.toml`: compilação nativa.
+- Smoke nativo no Windows (2026-11-13), com identificador e SQLite exclusivos de QA: clique esquerdo na bandeja e Abrir Marrow restauraram/focaram `main`; a segunda instância saiu e restaurou a original sem duplicar a sessão. Um bloco de cinco minutos terminou enquanto minimizado, persistiu 300 segundos como concluído, retornou ao Hub e gerou toast confirmado no histórico de notificações do Windows. Nenhuma janela PiP foi criada.

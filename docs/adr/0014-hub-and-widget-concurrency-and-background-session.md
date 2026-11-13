@@ -4,6 +4,8 @@
 - **Data:** 2026-10-30
 - **Decisores:** Usuário e Antigravity
 
+> As partes de PiP/coexistência foram superadas pelo [ADR 0016](0016-neo-brutalism-pure-composable-hub-and-single-window.md). Navegação não destrutiva e proteção contra timers concorrentes permanecem vigentes.
+
 ## Contexto
 Anteriormente (ADR 0009), havia a regra estrita de que a janela principal (`main`) e a secundária (`widget`) nunca deveriam estar visíveis simultaneamente. Na prática diária de uso, essa restrição gerava atrito:
 1. O usuário desejava manter a tela principal aberta no Hub Inicial (inspecionando notas, metas e stamps do dia) enquanto a janela secundária do Mini Widget contava o tempo no canto da tela.

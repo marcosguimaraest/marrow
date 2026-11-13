@@ -4,6 +4,8 @@
 - **Data:** 2026-10-20
 - **Decisores:** Usuário e Antigravity
 
+> A decisão de modos de janela foi superada pelo [ADR 0016](0016-neo-brutalism-pure-composable-hub-and-single-window.md). As demais decisões permanecem vigentes.
+
 ## Contexto
 O Marrow é um utilitário desktop para gerenciamento pessoal de tempo com processamento e dados locais.
 O aplicativo precisa de baixo consumo de memória, inicialização rápida, interface moderna expansível em modo widget (semelhante ao widget de relógio do Windows) e suporte a notificações nativas do sistema operacional.

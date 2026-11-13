@@ -1,6 +1,6 @@
 # ADR 0013: Redesign do PiP para Card Único Minimalista e Remoção de Modos Redundantes
 
-- **Status:** Aceito
+- **Status:** Superado pelo [ADR 0016](0016-neo-brutalism-pure-composable-hub-and-single-window.md)
 - **Data:** 2026-10-28
 - **Decisores:** Usuário e Antigravity
 

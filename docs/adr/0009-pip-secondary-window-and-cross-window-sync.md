@@ -1,6 +1,6 @@
 # ADR 0009: Janela Secundária Dedicada para Widget PiP e Sincronização Cross-Window
 
-- **Status:** Aceito
+- **Status:** Superado pelo [ADR 0016](0016-neo-brutalism-pure-composable-hub-and-single-window.md)
 - **Data:** 2026-10-27
 - **Decisores:** Usuário e Antigravity
 

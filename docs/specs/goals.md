@@ -110,17 +110,17 @@ CREATE INDEX IF NOT EXISTS idx_goals_status ON goals (status);
 - **Edição:** Título, descrição, categoria vinculada, tipo, duração alvo e cor de completude podem ser editados a qualquer momento pelo modal preenchido com dados existentes.
 - **Desativação:** A remoção é realizada marcando `is_active = 0`, ocultando a meta das listagens ativas e desmarcando-a como alvo ativo caso esteja selecionada, enquanto todo o histórico de sessões anteriores permanece intacto.
 
-## 6. Apresentação Visual e Ergonomia (Analog Brutalism)
+## 6. Apresentação Visual e Ergonomia (Neo-Brutalism Pure)
 - **Preenchimento Horizontal de Progresso (Split Fill):**
-  - Em andamento: bloco sólido 100% forte na cor configurada da meta (`FOREST`: `#13542e`, `AMBER`: `#f2a900`, `TERRACOTTA`: `#c04b12`, `INK`: `#181816`) preenchendo a porcentagem exata da meta com técnica de recorte (`clip-path`). A tipografia sobre a área preenchida adapta-se automaticamente para alto contraste (`text-surface-bright`), enquanto a área restante sobre o papel Kraft preserva a tipografia escura (`text-ink-black`).
+  - Em andamento: preenchimento sólido da cor configurada (`FOREST`: `#13542e`, `AMBER`: `#f2a900`, `TERRACOTTA`: `#c04b12`, `INK`: `#181816`) por `clip-path`. O texto adapta-se ao contraste do tema: claro em floresta/terracota/nanquim e escuro em âmbar. A área branca restante preserva texto escuro.
   - Concluída: preenchimento completo na cor de completude configurada (`FOREST`, `AMBER`, `TERRACOTTA`, `INK`) com selo circular de checkmark `✓`.
-  - Não iniciada: papel limpo artesanal com badge `0%`.
+  - Não iniciada: superfície branca com badge `0%`.
 - **Top Header do Card:** Pílulas de alto contraste com cantos arredondados contendo categoria e horizonte temporal.
 - **Rodapé:** Linha divisória carimbada separando o status à esquerda (`◯ NÃO INICIADA`, `⏳ EM ANDAMENTO`, `✓ CONCLUÍDA`) e a telemetria de tempo limpa à direita (`⏱ 35 min / 1h 20 min` em andamento, ou `⏱ 42 min` quando concluída) sem cápsula arredondada.
-- **Interação Desacoplada (Menu de Contexto):** O clique esquerdo no card alterna a seleção como alvo ativo de hiperfoco. As ações de conclusão/reabertura, edição e desativação são acionadas via clique direito (`contextmenu`), mantendo a face do card limpa e minimalista.
+- **Interação Desacoplada (Menu de Contexto):** Clique esquerdo, Enter ou Espaço alternam o alvo. Clique direito ou botão de menu acessível oferecem conclusão/reabertura, edição e desativação. `GoalCard.svelte` é puro, controlado por props/callbacks no drawer.
 
 ## 7. Integração com o Disparador de Hiperfoco
-- **Substituição de Seletor de Categoria:** Ao selecionar uma meta como alvo (`selectedGoalId`), a seção de categorias do Disparador de Hiperfoco é substituída pelo Card de Compromisso Alvo da Meta. A categoria da sessão fica estritamente travada à categoria da meta com badge padronizado do Marrow e ícone de cadeado 🔒.
+- **Card de Alvo e Categoria Travada:** Ao selecionar uma meta (`selectedGoalId`), o centro do Hub mostra o Card de Compromisso Alvo. A categoria fica estritamente travada à meta, com indicador de cadeado; os ajustes mantêm a seleção de categoria desabilitada enquanto houver alvo.
 - **Exibição Contextual do Milestone Pai:** Caso a meta esteja vinculada a um marco/milestone (`goal.milestoneId`), exibe-se um box lateral integrado com o título, percentual de conclusão e contador de metas do marco.
-- **Amarração de Duração ao Tempo Restante:** O seletor de duração do bloco calcula e fixa o tempo exato restante para conclusão da meta (`goalRemainingMin = ceil(max(0, targetDurationSec - accumulatedSec) / 60)`). O botão de início reflete a duração exata (`INICIAR CONCENTRAÇÃO (X MIN)`).
+- **Amarração de Duração ao Tempo Restante:** O bloco usa `goalRemainingMin = ceil(max(0, targetDurationSec - accumulatedSec) / 60)`. O botão reflete a duração (`INICIAR FOCO (X MIN)`), e os presets ficam bloqueados.
 - **Desvinculação Rápida:** Um botão "Desvincular Meta" restaura a qualquer momento o seletor padrão de categorias e a duração padrão de 45 minutos.
