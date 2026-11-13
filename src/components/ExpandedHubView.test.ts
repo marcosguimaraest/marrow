@@ -329,23 +329,18 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
     }
     name.value = 'Arquivo'; name.dispatchEvent(new Event('input', { bubbles: true }));
     await settle();
-    await clickCategoryStageAction(/CONTINUAR|AVANÇAR|PRÓXIMA ETAPA/i);
-    const scienceIcon = Array.from(target.querySelectorAll<HTMLButtonElement>('[role="dialog"][aria-label="NOVA CATEGORIA"] button'))
-      .find(button => [button.getAttribute('aria-label'), button.getAttribute('title'), button.dataset.icon, button.textContent]
-        .some(value => value?.toLowerCase().includes('science')));
+    await clickCategoryStageAction(/ESCOLHER ÍCONE/i);
+    const scienceIcon = target.querySelector<HTMLButtonElement>('[data-category-icon="science"]');
     expect(scienceIcon, 'the existing science icon is selectable').toBeDefined();
     scienceIcon!.click(); await settle();
-    await clickCategoryStageAction(/VOLTAR|ETAPA ANTERIOR/i);
+    await clickCategoryStageAction(/VOLTAR/i);
     expect(target.querySelector<HTMLInputElement>('#cat-name-input')?.value).toBe('Arquivo');
     expect(createCategory).not.toHaveBeenCalled();
     expect((await harness.categories.findAll()).length).toBe(categoryCount);
-    await clickCategoryStageAction(/CONTINUAR|AVANÇAR|PRÓXIMA ETAPA/i);
-    const selectedScienceIcon = Array.from(target.querySelectorAll<HTMLButtonElement>('[role="dialog"][aria-label="NOVA CATEGORIA"] button'))
-      .find(button => [button.getAttribute('aria-label'), button.getAttribute('title'), button.dataset.icon, button.textContent]
-        .some(value => value?.toLowerCase().includes('science')));
-    expect(selectedScienceIcon?.getAttribute('aria-pressed') === 'true' || selectedScienceIcon?.getAttribute('aria-checked') === 'true').toBe(true);
+    await clickCategoryStageAction(/ESCOLHER ÍCONE/i);
+    expect(target.querySelector('[data-category-icon="science"]')?.getAttribute('aria-pressed')).toBe('true');
     expect(createCategory).not.toHaveBeenCalled();
-    await clickCategoryStageAction(/CRIAR CATEGORIA|SALVAR CATEGORIA/i);
+    await clickCategoryStageAction(/SALVAR CATEGORIA/i);
     const created = (await harness.categories.findAll()).find(item => item.name === 'ARQUIVO')!;
     expect(created).toBeDefined();
     expect(created.icon).toBe('science');
@@ -354,8 +349,12 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
     const edit = target.querySelector<HTMLInputElement>('#cat-name-input') ?? target.querySelector<HTMLInputElement>('input[placeholder*="Ex."]')!;
     expect(edit.value).toBe('ARQUIVO');
     edit.value = 'Notas'; edit.dispatchEvent(new Event('input', { bubbles: true }));
+    await click('Escolher ícone');
+    expect(target.querySelector('[data-category-icon="science"]')?.getAttribute('aria-pressed')).toBe('true');
+    await click('code');
     await click('Salvar Alterações');
     expect((await harness.categories.findById(created.id))?.name).toBe('NOTAS');
+    expect((await harness.categories.findById(created.id))?.icon).toBe('code');
     await click('Desativar categoria: NOTAS'); await click('Desativar Categoria');
     expect((await harness.categories.findById(created.id))?.isActive).toBe(false);
     expect(harness.service.activeSession).toBeNull();

@@ -114,6 +114,87 @@ export async function seedPanelContent(page: Page, options: { categories?: numbe
   }, counts);
 }
 
+export async function seedFormEntities(page: Page) {
+  await page.evaluate(async () => {
+    const urls = [...new Set(performance.getEntriesByType('resource')
+      .map(entry => entry.name)
+      .filter(name => new URL(name).pathname === '/src/stores/index.ts'))];
+    if (urls.length !== 1) throw new Error(`Expected exactly one loaded store module URL; found ${urls.length}`);
+    const stores = await import(urls[0]);
+    await stores.categoryStore.init();
+    await stores.milestoneRepository.create({ id: 'browser-form-milestone', title: 'Marco editável', categoryId: 'cat_study' });
+    await stores.goalRepository.createGoal({
+      id: 'browser-form-goal', title: 'Meta vinculada editável', categoryId: 'cat_study',
+      type: 'CYCLE', targetDurationSec: 3600, milestoneId: 'browser-form-milestone',
+    });
+    await stores.goalStore.refresh();
+    await stores.milestoneStore.refresh();
+  });
+}
+
+export async function readFormRecord(page: Page, entity: 'goal' | 'milestone' | 'category', title: string) {
+  return page.evaluate(async ({ entity, title }) => {
+    const urls = [...new Set(performance.getEntriesByType('resource')
+      .map(entry => entry.name)
+      .filter(name => new URL(name).pathname === '/src/stores/index.ts'))];
+    if (urls.length !== 1) throw new Error(`Expected exactly one loaded store module URL; found ${urls.length}`);
+    const stores = await import(urls[0]);
+    if (entity === 'goal') return (await stores.goalRepository.findAll()).find((record: { title: string }) => record.title === title) ?? null;
+    if (entity === 'milestone') return (await stores.milestoneRepository.findAll()).find((record: { title: string }) => record.title === title) ?? null;
+    return (await stores.categoryRepository.findAll()).find((record: { name: string }) => record.name === title) ?? null;
+  }, { entity, title });
+}
+
+export async function setFormSaveBehavior(page: Page, storeName: 'goalStore' | 'milestoneStore' | 'categoryStore', methodName: 'createGoal' | 'createMilestone' | 'createCategory', behavior: 'reject' | 'pending') {
+  await page.evaluate(async ({ storeName, methodName, behavior }) => {
+    const urls = [...new Set(performance.getEntriesByType('resource')
+      .map(entry => entry.name)
+      .filter(name => new URL(name).pathname === '/src/stores/index.ts'))];
+    if (urls.length !== 1) throw new Error(`Expected exactly one loaded store module URL; found ${urls.length}`);
+    const stores = await import(urls[0]);
+    const key = `${storeName}.${methodName}`;
+    const global = window as typeof window & { __marrowFormSaves?: Record<string, { original: (...args: unknown[]) => unknown; calls: number; resolve?: () => void; behavior?: 'reject' | 'pending'; installed?: boolean }> };
+    const state = global.__marrowFormSaves ??= {};
+    const entry = state[key] ??= { original: stores[storeName][methodName], calls: 0 };
+    entry.behavior = behavior;
+    if (!entry.installed) {
+      entry.installed = true;
+      stores[storeName][methodName] = async () => {
+        entry.calls++;
+        if (entry.behavior === 'reject') throw new Error('browser fixture save rejected');
+        return new Promise<void>(resolve => { entry.resolve = resolve; });
+      };
+    }
+  }, { storeName, methodName, behavior });
+}
+
+export async function formSaveCalls(page: Page, storeName: 'goalStore' | 'milestoneStore' | 'categoryStore', methodName: 'createGoal' | 'createMilestone' | 'createCategory') {
+  return page.evaluate(({ storeName, methodName }) => {
+    const global = window as typeof window & { __marrowFormSaves?: Record<string, { calls: number }> };
+    return global.__marrowFormSaves?.[`${storeName}.${methodName}`]?.calls ?? 0;
+  }, { storeName, methodName });
+}
+
+export async function releaseFormSave(page: Page, storeName: 'goalStore' | 'milestoneStore' | 'categoryStore', methodName: 'createGoal' | 'createMilestone' | 'createCategory') {
+  await page.evaluate(({ storeName, methodName }) => {
+    const global = window as typeof window & { __marrowFormSaves?: Record<string, { resolve?: () => void }> };
+    global.__marrowFormSaves?.[`${storeName}.${methodName}`]?.resolve?.();
+  }, { storeName, methodName });
+}
+
+export async function restoreFormSave(page: Page, storeName: 'goalStore' | 'milestoneStore' | 'categoryStore', methodName: 'createGoal' | 'createMilestone' | 'createCategory') {
+  await page.evaluate(async ({ storeName, methodName }) => {
+    const urls = [...new Set(performance.getEntriesByType('resource')
+      .map(entry => entry.name)
+      .filter(name => new URL(name).pathname === '/src/stores/index.ts'))];
+    if (urls.length !== 1) throw new Error(`Expected exactly one loaded store module URL; found ${urls.length}`);
+    const stores = await import(urls[0]);
+    const global = window as typeof window & { __marrowFormSaves?: Record<string, { original: (...args: unknown[]) => unknown }> };
+    const original = global.__marrowFormSaves?.[`${storeName}.${methodName}`]?.original;
+    if (original) stores[storeName][methodName] = original;
+  }, { storeName, methodName });
+}
+
 export async function frameGeometry(page: Page) {
   return page.evaluate(() => {
     const root = document.documentElement;
