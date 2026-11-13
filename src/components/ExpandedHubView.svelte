@@ -272,7 +272,8 @@
 
 <svelte:window onkeydown={handleKeydown} onclick={() => closeContextMenu()} />
 
-<main class="hub-screen relative mx-auto flex min-h-screen w-full max-w-screen-2xl flex-col bg-surface-bright p-5 text-ink-black md:p-8">
+<main class="hub-screen relative mx-auto flex h-dvh max-h-dvh min-h-0 w-full max-w-screen-2xl flex-col overflow-hidden bg-surface-bright p-5 text-ink-black md:p-8">
+  <div class="shrink-0">
   <TopBar
     availableTimeFormatted={`${$dailyStatsStore.stats.formattedRemainingEnergy} RESTANTES`}
     selectedDurationMin={activeSession ? activeSession.plannedDurationSec / 60 : durationMin}
@@ -292,6 +293,7 @@
     </div>
   {/if}
   {#if loading}<p role="status" class="mt-3 font-label-md text-label-md">CARREGANDO PLANEJAMENTO…</p>{/if}
+  </div>
 
   <SplitPlaneLayout {isDrawerOpen}>
     {#snippet drawer()}
@@ -420,6 +422,6 @@
 
 <style>
   @media (min-width: 768px) and (max-height: 850px) {
-    .hub-screen { padding: 1.5rem; }
+    .hub-screen { padding: 1rem; }
   }
 </style>

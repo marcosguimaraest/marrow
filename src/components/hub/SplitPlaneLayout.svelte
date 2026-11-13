@@ -10,7 +10,7 @@
   let { isDrawerOpen = false, drawer, children }: Props = $props();
 </script>
 
-<div class="split-plane relative flex w-full flex-1 items-center justify-center py-6">
+<div class="split-plane relative flex w-full flex-1 min-h-0 items-center justify-center overflow-hidden py-6">
   <div class="pointer-events-none absolute inset-0 overflow-hidden">
   <svg data-reticle aria-hidden="true" focusable="false" viewBox="0 0 1000 1000" fill="none" class="pointer-events-none absolute left-1/2 top-1/2 w-full max-w-[900px] -translate-x-1/2 -translate-y-1/2 text-ink-black opacity-[0.035]">
     <circle cx="500" cy="500" r="480" stroke="currentColor" stroke-width="2" stroke-dasharray="8 12" />
@@ -38,7 +38,9 @@
     gap: 0;
     width: 100%;
     max-width: 72rem;
-    min-height: 28rem;
+    height: 100%;
+    min-height: 0;
+    max-height: 100%;
     transition: grid-template-columns 500ms var(--motion-ease-marrow), gap 500ms var(--motion-ease-marrow);
   }
 
@@ -61,8 +63,8 @@
   }
 
   .drawer-open .planning-plane {
-    height: min(72vh, 46rem);
-    max-height: min(72vh, 46rem);
+    height: 100%;
+    max-height: 100%;
     opacity: 1;
     visibility: visible;
     pointer-events: auto;
@@ -108,6 +110,5 @@
   @media (min-width: 768px) and (max-height: 850px) {
     .split-plane { padding-block: 0.75rem; }
     .clock-plane { padding: 0; }
-    .stage-inner { min-height: 24rem; }
   }
 </style>

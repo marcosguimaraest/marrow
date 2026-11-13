@@ -51,6 +51,11 @@ describe('MilestoneCard', () => {
     expect(target.querySelector('[data-goal-id]')?.textContent).toContain('CÓDIGO & DEV');
     const select = target.querySelector<HTMLElement>('[data-goal-id] [aria-pressed]')!;
     expect(select.getAttribute('aria-pressed')).toBe('true');
+    const linkedGoals = target.querySelector<HTMLElement>('[data-linked-goal-scroll]')!;
+    expect(linkedGoals.classList.contains('overflow-y-auto')).toBe(true);
+    expect(target.querySelector('[data-milestone-header]')?.closest('[data-linked-goal-scroll]')).toBeNull();
+    expect(target.querySelector('[data-link-goal]')?.closest('[data-linked-goal-scroll]')).toBeNull();
+    expect(linkedGoals.querySelectorAll('[data-goal-id]')).toHaveLength(1);
     select.click();
     select.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
     target.querySelector<HTMLButtonElement>('button[aria-label^="Abrir menu da meta"]')!.click();

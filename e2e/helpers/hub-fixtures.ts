@@ -1,0 +1,139 @@
+import type { Page } from '@playwright/test';
+
+export const fullscreenViewports = [
+  { width: 1336, height: 768 },
+  { width: 1920, height: 1080 },
+] as const;
+
+export async function inspectHubSession(page: Page) {
+  return page.evaluate(async () => {
+    const urls = [...new Set(performance.getEntriesByType('resource')
+      .map(entry => entry.name)
+      .filter(name => new URL(name).pathname === '/src/stores/index.ts'))];
+    if (urls.length !== 1) throw new Error(`Expected exactly one loaded store module URL; found ${urls.length}`);
+    const stores = await import(urls[0]);
+    return {
+      activeSession: stores.sessionStore.getSnapshot().activeSession,
+      isPaused: stores.sessionStore.getSnapshot().isPaused,
+      focusRemainingSec: stores.sessionStore.getSnapshot().focusRemainingSec,
+      sessions: await stores.sessionRepository.findAll(),
+    };
+  });
+}
+
+export async function returnToHub(page: Page) {
+  await page.evaluate(async () => {
+    const urls = [...new Set(performance.getEntriesByType('resource')
+      .map(entry => entry.name)
+      .filter(name => new URL(name).pathname === '/src/stores/index.ts'))];
+    if (urls.length !== 1) throw new Error(`Expected exactly one loaded store module URL; found ${urls.length}`);
+    const stores = await import(urls[0]);
+    await stores.windowStore.toHub();
+  });
+}
+
+export async function seedPlanning(page: Page, options: { goals?: number; milestones?: number; linkedGoals?: number } = {}) {
+  const counts = { goals: 60, milestones: 12, linkedGoals: 20, ...options };
+  await page.evaluate(async ({ goals, milestones, linkedGoals }) => {
+    const urls = [...new Set(performance.getEntriesByType('resource')
+      .map(entry => entry.name)
+      .filter(name => new URL(name).pathname === '/src/stores/index.ts'))];
+    if (urls.length !== 1) throw new Error(`Expected exactly one loaded store module URL; found ${urls.length}`);
+    const stores = await import(urls[0]);
+    await stores.categoryStore.init();
+    const category = (await stores.categoryRepository.findAll())[0];
+    if (!category) throw new Error('Hub fixture needs an initialized category');
+
+    for (let index = 0; index < milestones; index++) {
+      const milestoneId = `browser-milestone-${index}`;
+      await stores.milestoneRepository.create({ id: milestoneId, title: `Projeto de teste ${index}`, categoryId: category.id });
+      const count = index === 0 ? linkedGoals : 0;
+      for (let linkedIndex = 0; linkedIndex < count; linkedIndex++) {
+        await stores.goalRepository.createGoal({
+          id: `browser-linked-goal-${linkedIndex}`,
+          title: `Meta vinculada ${linkedIndex}`,
+          description: 'Conteúdo de fixture para verificar alcance real do último card.',
+          categoryId: category.id,
+          type: 'CYCLE',
+          targetDurationSec: 3600,
+          milestoneId,
+        });
+      }
+    }
+    for (let index = 0; index < goals; index++) {
+      await stores.goalRepository.createGoal({
+        id: `browser-goal-${index}`,
+        title: `Meta de planejamento ${index}`,
+        description: `Descrição da meta ${index}. `.repeat(5),
+        categoryId: category.id,
+        type: index % 3 === 0 ? 'FIXED_DAILY' : index % 3 === 1 ? 'DAILY' : 'CYCLE',
+        targetDurationSec: 3600,
+      });
+    }
+    await stores.goalStore.refresh();
+    await stores.milestoneStore.refresh();
+  }, counts);
+}
+
+export async function seedPanelContent(page: Page, options: { categories?: number; sessions?: number } = {}) {
+  const counts = { categories: 36, sessions: 60, ...options };
+  await page.evaluate(async ({ categories, sessions }) => {
+    const urls = [...new Set(performance.getEntriesByType('resource')
+      .map(entry => entry.name)
+      .filter(name => new URL(name).pathname === '/src/stores/index.ts'))];
+    if (urls.length !== 1) throw new Error(`Expected exactly one loaded store module URL; found ${urls.length}`);
+    const stores = await import(urls[0]);
+    await stores.categoryStore.init();
+    for (let index = 0; index < categories; index++) {
+      await stores.categoryRepository.createCategory({ id: `browser-category-${index}`, name: `Categoria de painel ${index}`, icon: 'category' });
+    }
+    const allCategories = await stores.categoryRepository.findAll();
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+    const dateParts = Object.fromEntries(parts.filter(part => part.type !== 'literal').map(part => [part.type, part.value]));
+    const date = `${dateParts.year}-${dateParts.month}-${dateParts.day}`;
+    for (let index = 0; index < sessions; index++) {
+      const status = index % 4 === 0 ? 'INTERRUPTED' : 'COMPLETED';
+      const time = `${String(8 + Math.floor(index / 60)).padStart(2, '0')}:${String(index % 60).padStart(2, '0')}:00`;
+      await stores.sessionRepository.save({
+        id: `browser-session-${index}`,
+        mission: `Histórico de teste ${index}`,
+        territory: 'ESTUDO_LEITURA',
+        plannedDurationSec: 1800,
+        actualFocusSec: 600 + index,
+        pauseDurationSec: 0,
+        shieldEnabled: true,
+        status,
+        startedAt: `${date}T${time}-03:00`,
+        completedAt: status === 'COMPLETED' ? `${date}T${time}-03:00` : undefined,
+        date,
+        categoryId: allCategories[index % allCategories.length].id,
+      });
+    }
+    await stores.categoryStore.refresh();
+    await stores.dailyStatsStore.refresh();
+  }, counts);
+}
+
+export async function frameGeometry(page: Page) {
+  return page.evaluate(() => {
+    const root = document.documentElement;
+    const body = document.body;
+    const frame = document.querySelector<HTMLElement>('.hub-screen');
+    const header = frame?.querySelector<HTMLElement>(':scope > div');
+    const stage = frame?.querySelector<HTMLElement>('.split-plane');
+    const footer = frame?.querySelector<HTMLElement>(':scope > footer');
+    const rect = frame?.getBoundingClientRect();
+    const headerRect = header?.getBoundingClientRect();
+    const stageRect = stage?.getBoundingClientRect();
+    const footerRect = footer?.getBoundingClientRect();
+    return {
+      viewport: { width: innerWidth, height: innerHeight },
+      document: { scrollWidth: root.scrollWidth, scrollHeight: root.scrollHeight, clientWidth: root.clientWidth, clientHeight: root.clientHeight, scrollX, scrollY },
+      body: { scrollWidth: body.scrollWidth, scrollHeight: body.scrollHeight, clientWidth: body.clientWidth, clientHeight: body.clientHeight },
+      frame: rect && { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
+      header: headerRect && { top: headerRect.top, bottom: headerRect.bottom },
+      stage: stageRect && { top: stageRect.top, bottom: stageRect.bottom },
+      footer: footerRect && { top: footerRect.top, bottom: footerRect.bottom },
+    };
+  });
+}

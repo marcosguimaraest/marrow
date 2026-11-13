@@ -10,7 +10,16 @@
 - `PlanningDrawer`/`GoalCard`/`MilestoneCard`: filtros, criação, seleção, progresso sólido, hierarquia e ações de contexto.
 - `FocusSetup`/`FocusSummary`/`DailyOverview`/`HubPanel`: configuração, alvo/sessão, estatísticas/histórico e painéis.
 
-O drawer fechado permanece montado para transição, mas fica inerte, invisível e oculto da árvore acessível. Inputs, abas e expansões usam IDs por instância. O layout também atende janelas desktop de pouca altura.
+O drawer fechado permanece montado para transição, mas fica inerte, invisível e oculto da árvore acessível. Inputs, abas e expansões usam IDs por instância. Nos alvos fullscreen 1336×768 e 1920×1080, o Hub ocupa a altura do viewport, reserva TopBar e BottomBar no fluxo normal e limita o stage ao espaço restante; o documento não rola. Tratamento de telas pequenas e janelas menores continua fora deste escopo.
+
+## Quadro fullscreen e rolagem interna
+
+- O Hub ativo usa um quadro limitado ao viewport nos dois alvos fullscreen avaliados. O relógio e o planejamento preservam a composição desktop; TopBar, ação de foco e navegação no BottomBar permanecem fora da área central limitada.
+- SC1: somente a lista de metas/marcos rola dentro do drawer; cards ricos, filtros, abas e controles de criação permanecem no lugar.
+- SC2: no milestone expandido, a lista de metas vinculadas possui sua própria região de rolagem contínua. O cabeçalho do milestone e a ação para vincular meta ficam fora dessa região.
+- SC4/SC5/SC6: o conteúdo de estatísticas, histórico ou ajustes rola dentro do corpo do HubPanel; seu título e ação Fechar ficam estacionários.
+- As regiões usam input nativo contínuo e a apresentação de scrollbar existente. Não há snapping, interceptação de roda, novo efeito de rolagem ou regra de reset de posição.
+- FocusSummary (SC3), ConfirmModal (SC10) e menu de contexto (SC11) mantêm sua apresentação e comportamento existentes. O layout do Hub não altera ActiveSessionView nem a rolagem do catálogo de componentes de desenvolvimento.
 
 ## Interação
 
@@ -44,4 +53,4 @@ Produção ignora hash/atalho de preview e não inclui seu código JavaScript. H
 
 Redesign de `ActiveSessionView` e decomposição dos modais são trabalhos separados. PiP foi retirado; consulte [janela única](widget-pip.md).
 
-`pnpm test`, `pnpm check` e `pnpm build` verificam componentes, integração e tokens. Testes do Hub usam stores reais com repositórios em memória; componentes puros montam com props sem banco ou APIs nativas.
+`pnpm test`, `pnpm check`, `pnpm build` e `pnpm test:e2e` verificam componentes, integração, tokens e geometria/renderização do Hub. Playwright roda separado do Vitest/jsdom; seus fixtures importam o URL exato do módulo de stores já carregado para manter a mesma identidade de stores da interface. Testes do Hub usam stores reais com repositórios em memória; componentes puros montam com props sem banco ou APIs nativas.

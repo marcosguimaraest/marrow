@@ -68,7 +68,7 @@
 
   {#if isExpanded}
     <div id={goalsPanelId} class="border-t border-ink-black/20 bg-surface-container-low p-3.5">
-      <div class="space-y-3 border-l-2 border-ink-black/20 pl-3">
+      <div data-linked-goal-scroll class="max-h-[min(40vh,28rem)] overflow-y-auto space-y-3 border-l-2 border-ink-black/20 pl-3">
         {#each item.linkedGoals as goalItem (goalItem.goal.id)}
           <GoalCard item={goalItem} categoryName={categories.find(category => category.id === goalItem.goal.categoryId)?.name || 'GERAL'} isSelected={selectedGoalId === goalItem.goal.id} onSelect={onSelectGoal} onContextMenu={onContextMenuGoal} />
         {:else}

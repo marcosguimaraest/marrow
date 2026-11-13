@@ -28,7 +28,7 @@
   ] as const;
 </script>
 
-<footer class="relative z-30 flex flex-col lg:flex-row items-stretch lg:items-end justify-between gap-6 w-full pt-2">
+<footer class="relative z-30 flex shrink-0 flex-col lg:flex-row items-stretch lg:items-end justify-between gap-6 w-full pt-2">
   <!-- Bottom-Left: Launch Action & Auxiliary Controls -->
   <div class="flex flex-col gap-3">
     <!-- Action Cluster -->

@@ -86,6 +86,7 @@ graph TD
 - Um modal sobre o painel de Ajustes suspende a captura de teclado do painel e o torna inerte; a ação pura `modalFocus` controla foco inicial, Tab/Shift+Tab, Escape e retorno ao acionador.
 - `src/components/hub/` contém apresentação pura: props/callbacks, sem imports de stores, serviços ou Tauri.
 - `SplitPlaneLayout` centraliza o relógio ou abre o drawer em duas colunas no desktop e empilhado no mobile. O drawer fechado fica inerte/oculto da árvore acessível; movimento reduzido é respeitado.
+- No Hub fullscreen (1336×768 e 1920×1080), `ExpandedHubView` mantém TopBar e BottomBar no fluxo normal e restringe `SplitPlaneLayout` à altura restante; o documento não rola. O drawer limita a rolagem à lista, com uma região separada para metas vinculadas dentro de milestones expandidos. HubPanel mantém título/fechamento fora da rolagem de seu conteúdo. Veja ADR 0017; breakpoints menores e janela compacta não fazem parte dessa decisão.
 - O alvo define categoria e duração restante. Um guard síncrono impede início concorrente. Timer, persistência, progresso e notificações continuam nas camadas existentes.
 - Tailwind lê o frontmatter de `DESIGN.md` para gerar utilitários e variáveis CSS. PostCSS declara a dependência e recarrega os tokens a cada rebuild; tokens somente de CSS também invalidam o cache.
 - Testes do pipeline ficam em `tests/*.test.js`, fora do typecheck do frontend em `src`.

@@ -27,6 +27,6 @@
 <div inert={suspended} aria-hidden={suspended} class="fixed inset-0 z-40 flex items-center justify-center bg-ink-black/40 p-4">
   <div bind:this={panel} role="dialog" aria-modal={suspended ? undefined : true} aria-labelledby={titleId} tabindex="-1" onkeydown={handleKeydown} class="flex max-h-[85vh] w-full max-w-xl flex-col overflow-hidden rounded-marrow bg-surface-bright text-ink-black stamp-border shadow-brutal-lg">
     <header class="flex items-center justify-between gap-4 border-b border-ink-black p-5"><h2 id={titleId} class="font-headline-sm text-headline-sm">{title}</h2><button type="button" aria-label="Fechar painel" class="btn-press rounded-md px-3 py-2 stamp-border hover:bg-surface-container" onclick={() => onClose?.()}>FECHAR</button></header>
-    <div class="min-h-0 overflow-y-auto p-5">{@render children?.()}</div>
+    <div data-panel-scroll class="min-h-0 flex-1 overflow-y-auto p-5">{@render children?.()}</div>
   </div>
 </div>

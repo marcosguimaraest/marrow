@@ -11,6 +11,10 @@ describe('HubPanel (pure modal shell)', () => {
     const component = mount(HubPanel, { target, props: { title: 'AJUSTES', onClose } }); await tick();
     const dialog = target.querySelector<HTMLElement>('[role="dialog"]')!;
     expect(dialog.getAttribute('aria-modal')).toBe('true');
+    const scrollRegion = target.querySelector('[data-panel-scroll]');
+    expect(scrollRegion?.classList.contains('overflow-y-auto')).toBe(true);
+    expect(target.querySelector('header')?.closest('[data-panel-scroll]')).toBeNull();
+    expect(target.querySelector('[aria-label="Fechar painel"]')?.closest('[data-panel-scroll]')).toBeNull();
     const close = target.querySelector<HTMLButtonElement>('[aria-label="Fechar painel"]')!;
     expect(document.activeElement).toBe(close);
     dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); expect(onClose).toHaveBeenCalledOnce();

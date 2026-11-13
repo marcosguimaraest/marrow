@@ -22,6 +22,8 @@ src-tauri/target/
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
+playwright-report/
+test-results/
 
 # Environment & local credentials
 .env
