@@ -16,4 +16,25 @@ describe('HubPanel (pure modal shell)', () => {
     dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); expect(onClose).toHaveBeenCalledOnce();
     await unmount(component); expect(document.activeElement).toBe(trigger); target.remove();
   });
+
+  it('suspends its focus trap and accessible dialog while a nested layer owns focus', async () => {
+    const target = document.createElement('div'); document.body.append(target);
+    const trigger = document.createElement('button'); target.append(trigger); trigger.focus();
+    const onClose = vi.fn();
+    const component = mount(HubPanel, { target, props: { title: 'AJUSTES', suspended: true, onClose } }); await tick();
+    const dialog = target.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialog.parentElement!.inert).toBe(true);
+    expect(dialog.parentElement!.getAttribute('aria-hidden')).toBe('true');
+    expect(document.activeElement).toBe(trigger);
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    dialog.dispatchEvent(escape);
+    expect(escape.defaultPrevented).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+    const close = target.querySelector<HTMLButtonElement>('[aria-label="Fechar painel"]')!;
+    close.focus();
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    close.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(false);
+    await unmount(component); target.remove();
+  });
 });

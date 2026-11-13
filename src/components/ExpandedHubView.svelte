@@ -17,6 +17,7 @@
   import FocusSummary from './hub/FocusSummary.svelte';
   import DailyOverview from './hub/DailyOverview.svelte';
   import HubPanel from './hub/HubPanel.svelte';
+  import { modalFocus } from './hub/modal-focus';
   import NewGoalModal from './modals/NewGoalModal.svelte';
   import NewMilestoneModal from './modals/NewMilestoneModal.svelte';
   import NewCategoryModal from './modals/NewCategoryModal.svelte';
@@ -38,6 +39,8 @@
   let initialized = false;
   let errorMessage = '';
   let previousGoalId: string | null = null;
+  let dialogTrigger: HTMLElement | null = null;
+  let dialogFallback: HTMLElement | null = null;
 
   interface MenuAction {
     label: string;
@@ -66,11 +69,12 @@
   $: busy = loading || pending;
   $: startLabel = activeSession ? 'VOLTAR AO FOCO' : selectedTarget ? `INICIAR FOCO (${durationMin} MIN)` : 'INICIAR FOCO';
   $: activeGoals = $goalStore.goalsWithProgress.filter(({ goal, progress }) =>
-    goal.isActive !== false && !progress.isCompleted && (goal.status ?? 'ACTIVE') === 'ACTIVE'
+    goal.isActive !== false && goal.status !== 'ARCHIVED' && goal.status !== 'ABANDONED' && !progress.isCompleted
   );
-  $: cycleAllocatedSec = activeGoals.filter(({ goal }) => goal.type === 'CYCLE')
+  $: cycleAllocatedSec = activeGoals.filter(({ goal }) => goal.type === 'CYCLE' && (goal.status ?? 'ACTIVE') === 'ACTIVE')
     .reduce((sum, { goal }) => sum + goal.targetDurationSec, 0);
   $: hasOpenDialog = !!(goalDialog || milestoneDialog || categoryDialog || confirmation || panel);
+  $: hasModal = !!(goalDialog || milestoneDialog || categoryDialog || confirmation);
 
   $: if ($goalStore.selectedGoalId !== previousGoalId) {
     if (!$goalStore.selectedGoalId) freeDurationMin = 45;
@@ -162,6 +166,7 @@
   }
 
   function interruptFocus() {
+    rememberDialogTrigger();
     confirmation = {
       title: 'INTERROMPER BLOCO',
       message: `Interromper "${activeSession?.mission ?? 'Bloco de Foco'}"? O tempo de foco será preservado no histórico.`,
@@ -179,6 +184,11 @@
   }
 
   function toggleAudio() { isMuted = audioService.toggleMuted(); }
+  function rememberDialogTrigger(preferred: HTMLElement | null = null) {
+    dialogTrigger = preferred ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    dialogFallback = dialogTrigger?.closest('[role="dialog"]')?.querySelector<HTMLElement>('[data-new-category]') ?? null;
+  }
+  function openDialog(action: () => void) { rememberDialogTrigger(); action(); }
   function selectGoal(id: string) { goalStore.selectGoal($goalStore.selectedGoalId === id ? null : id); }
   function unlinkGoal() { goalStore.selectGoal(null); freeDurationMin = 45; }
   function toggleMilestone(id: string) {
@@ -198,6 +208,7 @@
   }
 
   function deactivateCategory(category: Category) {
+    rememberDialogTrigger();
     if (category.isDefault) {
       confirmation = { title: 'CATEGORIA PADRÃO', message: `A categoria "${category.name}" é fundamental e não pode ser desativada. Você pode editar seu nome e ícone.` };
       return;
@@ -223,10 +234,12 @@
   }
 
   function goalContextMenu(event: MouseEvent, goal: Goal) {
-    const completed = $goalStore.goalsWithProgress.find(item => item.goal.id === goal.id)?.progress.isCompleted;
+    const item = $goalStore.goalsWithProgress.find(item => item.goal.id === goal.id)
+      ?? $milestoneStore.milestonesWithProgress.flatMap(milestone => milestone.linkedGoals).find(item => item.goal.id === goal.id);
+    const completed = item ? item.progress.isCompleted : goal.status === 'COMPLETED';
     openMenu(event, [
       { label: $goalStore.selectedGoalId === goal.id ? 'DESVINCULAR ALVO' : 'SELECIONAR COMO ALVO', run: () => selectGoal(goal.id) },
-      { label: completed ? 'REABRIR META' : 'CONCLUIR META', run: () => goalStore.toggleGoalStatus(goal.id) },
+      { label: completed ? 'REABRIR META' : 'CONCLUIR META', run: () => goalStore.updateGoalStatus(goal.id, completed ? 'ACTIVE' : 'COMPLETED') },
       { label: 'EDITAR META', run: () => { goalDialog = { goal, milestoneId: null }; } },
       { label: 'DESATIVAR META', destructive: true, run: () => { confirmation = { title: 'DESATIVAR META', message: `Desativar "${goal.title}"? Todo o histórico de foco será preservado.`, destructive: true, confirmText: 'Desativar Meta', action: () => goalStore.deactivateGoal(goal.id) }; } },
     ]);
@@ -245,7 +258,7 @@
   }
 
   function closeContextMenu(restoreFocus = false) { contextMenu = null; if (restoreFocus) menuTrigger?.focus(); }
-  function runMenuAction(action: MenuAction) { closeContextMenu(); void perform(action.run); }
+  function runMenuAction(action: MenuAction) { rememberDialogTrigger(menuTrigger); closeContextMenu(); void perform(action.run); }
 
   function handleKeydown(event: KeyboardEvent) {
     if (event.key === 'Escape') { if (contextMenu) { event.preventDefault(); closeContextMenu(true); } return; }
@@ -297,13 +310,13 @@
           onSelectTab={tab => activeTab = tab}
           onSelectFilter={goalStore.setFilter}
           onSelectMilestoneFilter={milestoneStore.setFilter}
-          onNewGoal={() => goalDialog = { goal: null, milestoneId: null }}
-          onNewMilestone={() => milestoneDialog = { milestone: null }}
+          onNewGoal={() => openDialog(() => goalDialog = { goal: null, milestoneId: null })}
+          onNewMilestone={() => openDialog(() => milestoneDialog = { milestone: null })}
           onSelectGoal={selectGoal}
           onContextMenuGoal={goalContextMenu}
           onContextMenuMilestone={milestoneContextMenu}
           onToggleExpandMilestone={toggleMilestone}
-          onNewGoalForMilestone={id => goalDialog = { goal: null, milestoneId: id }}
+          onNewGoalForMilestone={id => openDialog(() => goalDialog = { goal: null, milestoneId: id })}
         />
       </div>
     {/snippet}
@@ -342,7 +355,7 @@
 </main>
 
 {#if panel}
-  <HubPanel title={panel === 'setup' ? 'AJUSTES DO BLOCO' : panel === 'history' ? 'HISTÓRICO DE HOJE' : 'ESTATÍSTICAS DO DIA'} onClose={() => panel = null}>
+  <HubPanel title={panel === 'setup' ? 'AJUSTES DO BLOCO' : panel === 'history' ? 'HISTÓRICO DE HOJE' : 'ESTATÍSTICAS DO DIA'} suspended={hasModal} onClose={() => panel = null}>
     {#if panel === 'setup'}
       <FocusSetup
         categories={$categoryStore.categories}
@@ -356,8 +369,8 @@
         onDurationChange={setDuration}
         onMissionChange={value => mission = value}
         onShieldChange={value => shieldEnabled = value}
-        onNewCategory={() => categoryDialog = { category: null }}
-        onEditCategory={category => categoryDialog = { category }}
+        onNewCategory={() => openDialog(() => categoryDialog = { category: null })}
+        onEditCategory={category => openDialog(() => categoryDialog = { category })}
         onDeactivateCategory={deactivateCategory}
         onToggleAudio={toggleAudio}
         onTestAudio={() => audioService.playHonk()}
@@ -383,19 +396,27 @@
   </div>
 {/if}
 
-<NewGoalModal isOpen={!!goalDialog} goalToEdit={goalDialog?.goal ?? null} initialMilestoneId={goalDialog?.milestoneId ?? null} onClose={() => goalDialog = null} />
-<NewMilestoneModal isOpen={!!milestoneDialog} milestoneToEdit={milestoneDialog?.milestone ?? null} onClose={() => milestoneDialog = null} />
-<NewCategoryModal isOpen={!!categoryDialog} categoryToEdit={categoryDialog?.category ?? null} onClose={() => categoryDialog = null} />
-<ConfirmModal
-  isOpen={!!confirmation}
-  title={confirmation?.title ?? ''}
-  message={confirmation?.message ?? ''}
-  confirmText={confirmation?.confirmText ?? 'Confirmar'}
-  isAlertOnly={!confirmation?.action}
-  isDestructive={confirmation?.destructive ?? false}
-  onConfirm={() => perform(confirmation?.action ?? (() => {}))}
-  onClose={() => confirmation = null}
-/>
+<div use:modalFocus={{ isOpen: !!goalDialog, label: goalDialog?.goal ? 'EDITAR META' : 'NOVA META', initialFocus: '#goal-title-input', restoreFocusTo: dialogTrigger, fallbackFocusTo: dialogFallback, onClose: () => goalDialog = null }}>
+  <NewGoalModal isOpen={!!goalDialog} goalToEdit={goalDialog?.goal ?? null} initialMilestoneId={goalDialog?.milestoneId ?? null} onClose={() => goalDialog = null} />
+</div>
+<div use:modalFocus={{ isOpen: !!milestoneDialog, label: milestoneDialog?.milestone ? 'EDITAR MARCO' : 'NOVO MARCO', initialFocus: '#ms-title-input', restoreFocusTo: dialogTrigger, fallbackFocusTo: dialogFallback, onClose: () => milestoneDialog = null }}>
+  <NewMilestoneModal isOpen={!!milestoneDialog} milestoneToEdit={milestoneDialog?.milestone ?? null} onClose={() => milestoneDialog = null} />
+</div>
+<div use:modalFocus={{ isOpen: !!categoryDialog, label: categoryDialog?.category ? 'EDITAR CATEGORIA' : 'NOVA CATEGORIA', initialFocus: '#cat-name-input', restoreFocusTo: dialogTrigger, fallbackFocusTo: dialogFallback, onClose: () => categoryDialog = null }}>
+  <NewCategoryModal isOpen={!!categoryDialog} categoryToEdit={categoryDialog?.category ?? null} onClose={() => categoryDialog = null} />
+</div>
+<div use:modalFocus={{ isOpen: !!confirmation, label: confirmation?.title ?? '', restoreFocusTo: dialogTrigger, fallbackFocusTo: dialogFallback, onClose: () => confirmation = null }}>
+  <ConfirmModal
+    isOpen={!!confirmation}
+    title={confirmation?.title ?? ''}
+    message={confirmation?.message ?? ''}
+    confirmText={confirmation?.confirmText ?? 'Confirmar'}
+    isAlertOnly={!confirmation?.action}
+    isDestructive={confirmation?.destructive ?? false}
+    onConfirm={() => perform(confirmation?.action ?? (() => {}))}
+    onClose={() => confirmation = null}
+  />
+</div>
 
 <style>
   @media (min-width: 768px) and (max-height: 850px) {

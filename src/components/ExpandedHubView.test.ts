@@ -36,7 +36,7 @@ function createHarness() {
   const audioService = new WebAudioService();
   const dailyStatsStore = createDailyStatsStore(sessions, categories);
   const categoryStore = createCategoryStore(categories, () => dailyStatsStore.refresh());
-  const goalStore = createGoalStore(goals);
+  const goalStore = createGoalStore(goals, undefined, () => milestoneStore.refresh());
   const milestoneStore = createMilestoneStore(milestones, undefined, () => goalStore.refresh());
   const refresh = async () => { await dailyStatsStore.refresh(); await goalStore.refresh(); await milestoneStore.refresh(); };
   const service = new SessionService({ repository: sessions, audioService, notificationService: { notify: vi.fn() }, onSessionCompleted: refresh });
@@ -103,6 +103,26 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
     expect(target.querySelector('[data-testid="timer-display"]')?.textContent).toContain('45:00');
   });
 
+  it('counts a fixed daily goal completed yesterday consistently with the drawer today', async () => {
+    const previousDate = new Date(); previousDate.setDate(previousDate.getDate() - 1);
+    await harness.goals.updateStatus('goal_seed_1', 'COMPLETED', `${getLocalDateString(previousDate)}T12:00:00.000Z`);
+    await render();
+    const recurring = get(harness.goalStore).goalsWithProgress.find(item => item.goal.id === 'goal_seed_1')!;
+    expect(recurring.goal.status).toBe('COMPLETED');
+    expect(recurring.progress.isCompleted).toBe(false);
+    const toggle = target.querySelector<HTMLButtonElement>('[aria-controls="hub-planning-drawer"]')!;
+    expect(toggle.textContent).toContain('METAS & MARCOS (5)');
+    toggle.click(); await settle();
+    expect(target.querySelector('[aria-label="Planejamento"] header')?.textContent).toContain('5 ATIVAS');
+    expect(target.querySelector('[aria-label="Alocação do ciclo em relação ao saldo de hoje"]')?.getAttribute('aria-valuetext')).toContain('2h 30m alocadas no ciclo');
+    await click('Abrir menu da meta: Refatoração Arquitetura DataStore');
+    await click('CONCLUIR META');
+    expect((await harness.goals.findById('goal_seed_1'))?.completedAt).toMatch(new RegExp(`^${getLocalDateString()}`));
+    expect(target.querySelector('[aria-label="Planejamento"] header')?.textContent).toContain('4 ATIVAS');
+    toggle.click(); await settle();
+    expect(toggle.textContent).toContain('METAS & MARCOS (4)');
+  });
+
   it.each(['click', 'space'])('starts a target through %s with its remaining duration and category despite an unrelated category selection', async trigger => {
     await render();
     await selectTarget();
@@ -138,6 +158,22 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
     await harness.sessions.save({ ...(await harness.sessions.findById('past'))!, actualFocusSec: 3600 });
     await harness.goalStore.refresh(); await settle();
     expect(get(harness.goalStore).selectedGoalId).toBeNull();
+  });
+
+  it('reopens a completed historical daily goal from its milestone without adding it to today', async () => {
+    const previousDate = new Date(); previousDate.setDate(previousDate.getDate() - 1);
+    const yesterday = getLocalDateString(previousDate);
+    await harness.goals.createGoal({ id: 'historical', title: 'Revisão anterior', categoryId: 'cat_study', type: 'DAILY', date: yesterday, targetDurationSec: 1800, milestoneId });
+    await harness.goals.updateStatus('historical', 'COMPLETED', `${yesterday}T12:00:00.000Z`);
+    await render(); await click('CICLOS'); await click('MARCOS'); await click('Expandir marco: Lançar Marrow');
+    const card = target.querySelector<HTMLElement>(`[data-milestone-id="${milestoneId}"]`)!;
+    expect(card.textContent).toContain('1 / 2 metas');
+    expect(get(harness.goalStore).goalsWithProgress.some(item => item.goal.id === 'historical')).toBe(false);
+    await click('Abrir menu da meta: Revisão anterior'); await click('REABRIR META');
+    expect((await harness.goals.findById('historical'))?.status).toBe('ACTIVE');
+    expect(get(harness.goalStore).goalsWithProgress.some(item => item.goal.id === 'historical')).toBe(false);
+    expect(card.textContent).toContain('0 / 2 metas');
+    expect(card.querySelector('[data-goal-id="historical"]')?.textContent).toContain('NÃO INICIADA');
   });
 
   it('returns to an existing active session without starting another timer and preserves pause, resume and finish', async () => {
@@ -296,6 +332,53 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
     await click('Desativar categoria: NOTAS'); await click('Desativar Categoria');
     expect((await harness.categories.findById(created.id))?.isActive).toBe(false);
     expect(harness.service.activeSession).toBeNull();
+  });
+
+  it.each([
+    { title: 'NOVA CATEGORIA', action: 'NOVA CATEGORIA' },
+    { title: 'DESATIVAR CATEGORIA', action: 'Desativar categoria: PESQUISA' },
+  ])('hands keyboard focus to $title, contains it and restores the setup action', async ({ title, action }) => {
+    await harness.categories.createCategory({ name: 'Pesquisa', icon: 'science' });
+    await render(); await click('AJUSTES');
+    const setup = target.querySelector<HTMLElement>('[role="dialog"]')!;
+    const mission = target.querySelector<HTMLInputElement>('[id$="-focus-mission"]')!;
+    mission.value = 'Continuar contexto'; mission.dispatchEvent(new Event('input', { bubbles: true }));
+    const trigger = button(action); trigger.focus(); await click(action);
+    expect(setup.parentElement!.inert).toBe(true);
+    expect(setup.parentElement!.getAttribute('aria-hidden')).toBe('true');
+    const dialog = target.querySelector<HTMLElement>(`[role="dialog"][aria-label="${title}"]`)!;
+    expect(dialog).not.toBeNull();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    if (title === 'NOVA CATEGORIA') expect(document.activeElement).toBe(target.querySelector('#cat-name-input'));
+    const controls = Array.from(dialog.querySelectorAll<HTMLElement>('button, input, select, textarea')).filter(control => !control.matches(':disabled'));
+    const first = controls[0], last = controls.at(-1)!;
+    first.focus();
+    first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(last);
+    last.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(first);
+    setup.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await settle(); expect(setup.isConnected).toBe(true);
+    first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await settle();
+    expect(target.querySelector(`[role="dialog"][aria-label="${title}"]`)).toBeNull();
+    expect(setup.parentElement!.inert).toBe(false);
+    expect(setup.parentElement!.getAttribute('aria-hidden')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+    expect(mission.value).toBe('Continuar contexto');
+    expect(setup.isConnected).toBe(true);
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await settle(); expect(setup.isConnected).toBe(false);
+  });
+
+  it('returns focus to the new-category action when confirmed deactivation removes its trigger', async () => {
+    await harness.categories.createCategory({ name: 'Pesquisa', icon: 'science' });
+    await render(); await click('AJUSTES');
+    const trigger = button('Desativar categoria: PESQUISA'); trigger.focus();
+    await click('Desativar categoria: PESQUISA'); await click('Desativar Categoria');
+    expect(trigger.isConnected).toBe(false);
+    expect(document.activeElement).toBe(button('NOVA CATEGORIA'));
+    expect(target.querySelector<HTMLElement>('[role="dialog"]')?.parentElement?.inert).toBe(false);
   });
 
   it('connects goal and milestone context status, linking and deactivation actions; Escape closes the menu', async () => {
