@@ -40,6 +40,8 @@ export function buildReproduceArgs(options) {
     ...commonArgs(options),
     '--reproduce',
     options.trace,
+    '--output-path',
+    options.replayTrace,
     options.origin,
     options.spec,
   ];

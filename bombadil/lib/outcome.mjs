@@ -6,11 +6,14 @@ export const EXIT_CODES = {
 };
 
 /**
- * Bombadil exits 0 even when a property is violated, so the runner decides the
- * result from the trace instead of the child process status.
+ * Bombadil v0.8.0 exits 2 for a property violation. Require the trace to
+ * corroborate it, and surface other nonzero exits as runtime failures.
  */
-export function evaluateOutcome({ expectViolation, violations }) {
+export function evaluateOutcome({ expectViolation, violations, processStatus = 0 }) {
   const found = Array.isArray(violations) && violations.length > 0;
+  if (processStatus !== 0 && !(processStatus === 2 && found)) {
+    return { exitCode: EXIT_CODES.setupFailure, status: 'runtime-failure' };
+  }
 
   if (expectViolation && !found) {
     return {

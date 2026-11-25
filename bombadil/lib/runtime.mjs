@@ -17,17 +17,16 @@ export function parseGateway(output) {
   return match ? match[1] : null;
 }
 
-export function buildShellCommand({ bombadil, chrome, ldLibraryPath, args, timeoutSec }) {
+export function buildShellCommand({ bombadil, chrome, ldLibraryPath, args, timeoutSec, execProcess }) {
   const lines = [];
   if (chrome) lines.push(`export CHROME=${quoteShell(chrome)}`);
   if (ldLibraryPath) lines.push(`export LD_LIBRARY_PATH=${quoteShell(ldLibraryPath)}`);
 
   const command = [bombadil, ...args].map(quoteShell).join(' ');
-  lines.push(
-    timeoutSec
-      ? `timeout --signal=INT --kill-after=10s ${timeoutSec} ${command}`
-      : command
-  );
+  const timedCommand = timeoutSec
+    ? `timeout --signal=INT --kill-after=10s ${timeoutSec} ${command}`
+    : command;
+  lines.push(execProcess ? `exec ${timedCommand}` : timedCommand);
 
   return lines.join('\n');
 }

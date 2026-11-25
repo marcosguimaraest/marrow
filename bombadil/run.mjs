@@ -17,6 +17,7 @@ import { buildServeAndRunScript } from './lib/wsl-server.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const config = loadConfig();
+const wslServer = toWslPath(join(repoRoot, 'bombadil', 'lib', 'wsl-server.py'));
 
 function fail(message, code = EXIT_CODES.setupFailure) {
   console.error(`\nBombadil runner: ${message}`);
@@ -96,6 +97,10 @@ function parseArgs(argv) {
     }
   }
 
+  if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535) {
+    fail('--port must be an integer between 1 and 65535');
+  }
+
   return options;
 }
 
@@ -131,12 +136,7 @@ function runWslBash(options, script, spawnOptions = {}) {
   return runWsl(options, ['bash', '-lc', script], spawnOptions);
 }
 
-/**
- * The static server runs in WSL, so the exploration must be asynchronous;
- * spawnSync would block this process and the shell script would never start.
- * The script is written to disk and executed by path because wsl.exe mangles
- * some multi-line shell arguments (for example `2>&1`).
- */
+// Execute the script by path because wsl.exe rewrites some inline shell arguments.
 function runWslScriptAsync(options, windowsScriptPath, spawnOptions = {}) {
   return new Promise((resolvePromise) => {
     const child = spawn(
@@ -179,6 +179,13 @@ function resolveSpecPath(spec) {
 
 function resolveTracePath(value) {
   return isAbsolute(value) ? value : resolve(repoRoot, value);
+}
+
+function createTracePath(label) {
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const tracePath = join(repoRoot, config.traceDir, `${stamp}-${label}.bin`);
+  mkdirSync(dirname(tracePath), { recursive: true });
+  return tracePath;
 }
 
 function buildApp() {
@@ -290,6 +297,8 @@ async function readTrace(options, runtime, traceWsl) {
     }
   }
 
+  if (entries.length === 0) fail('trace inspection returned no states');
+
   const violations = entries.flatMap((entry) =>
     Array.isArray(entry?.metadata?.violations) ? entry.metadata.violations : []
   );
@@ -307,7 +316,7 @@ function describeObservation(entries) {
   return null;
 }
 
-function printTraceSummary(tracePath, traceWsl, runtime, { entries, violations }) {
+function printTraceSummary(tracePath, traceWsl, runtime, { entries, violations }, options) {
   const observation = describeObservation(entries);
 
   console.log('\n--- Bombadil trace ---');
@@ -333,7 +342,11 @@ function printTraceSummary(tracePath, traceWsl, runtime, { entries, violations }
   console.log('Inspect trace report:');
   console.log(`  wsl -d ${runtime.distro ?? 'Ubuntu'} -- bash -lc "${env} ${runtime.bombadil} browser inspect --no-open ${traceWsl}"`);
   console.log('Reproduce (best effort):');
-  console.log(`  node bombadil/run.mjs --reproduce ${tracePath}`);
+  const quote = (value) => `'${String(value).replace(/'/g, "''")}'`;
+  const replayOptions = options
+    ? `--spec ${quote(options.spec)} --fixture ${quote(options.fixture)} --port ${options.port} --width ${options.width} --height ${options.height} --distro ${quote(options.distro)}`
+    : '--spec <spec> --fixture <fixture> --port <port> --width <width> --height <height> --distro <distro>';
+  console.log(`  node bombadil/run.mjs --reproduce ${quote(tracePath)} ${replayOptions}`);
 }
 
 async function runExploration(options) {
@@ -349,10 +362,8 @@ async function runExploration(options) {
   verifyPinnedVersions(options, runtime);
 
   const origin = withBombadilGate(`http://127.0.0.1:${options.port}`, options.fixture);
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const specName = specPath.split(/[\\/]/).pop().replace(/\.ts$/, '');
-  const tracePath = join(repoRoot, config.traceDir, `${stamp}-${specName}-${options.fixture}.bin`);
-  mkdirSync(dirname(tracePath), { recursive: true });
+  const tracePath = createTracePath(`${specName}-${options.fixture}`);
   const traceWsl = toWslPath(tracePath);
 
   const args = buildTestArgs({
@@ -374,6 +385,7 @@ async function runExploration(options) {
   writeFileSync(
     scriptPath,
     buildServeAndRunScript({
+      server: wslServer,
       dist: toWslPath(join(repoRoot, config.buildDir)),
       port: options.port,
       bombadil: runtime.bombadil,
@@ -386,16 +398,27 @@ async function runExploration(options) {
   );
 
   const result = await runWslScriptAsync(options, scriptPath, { stdio: 'inherit' });
-
-  const { entries, violations } = await readTrace(options, runtime, traceWsl);
-  printTraceSummary(tracePath, traceWsl, runtime, { entries, violations });
-
-  if (result.status === 124 || result.status === 137) {
-    console.log('\nThe Bombadil process exceeded its outer timeout and was terminated.');
+  if (result.stderr) console.error(result.stderr);
+  if (result.status === 124) {
+    console.error('Bombadil runner: exploration exceeded its outer timeout');
   }
 
-  const outcome = evaluateOutcome({ expectViolation: options.expectViolation, violations });
-  console.log(`\nResult: ${outcome.status}`);
+  let violations = [];
+  if (existsSync(tracePath)) {
+    const summary = await readTrace(options, runtime, traceWsl);
+    violations = summary.violations;
+    printTraceSummary(tracePath, traceWsl, runtime, summary, options);
+  } else if (result.status === 0) {
+    fail(`exploration did not write a trace at ${tracePath}`);
+  }
+
+  const outcome = evaluateOutcome({
+    expectViolation: options.expectViolation,
+    violations,
+    processStatus: result.status,
+  });
+  const detail = outcome.exitCode === EXIT_CODES.setupFailure ? ` (WSL exit ${result.status})` : '';
+  console.log(`\nResult: ${outcome.status}${detail}`);
   process.exitCode = outcome.exitCode;
 }
 
@@ -412,10 +435,12 @@ async function reproduce(options) {
 
   const origin = withBombadilGate(`http://127.0.0.1:${options.port}`, options.fixture);
   const traceWsl = toWslPath(tracePath);
+  const replayTrace = createTracePath('replay');
   const args = buildReproduceArgs({
     origin,
     spec: toWslPath(specPath),
     trace: traceWsl,
+    replayTrace: toWslPath(replayTrace),
     width: options.width,
     height: options.height,
     chromeVariant: config.chromeVariant,
@@ -429,6 +454,7 @@ async function reproduce(options) {
     writeFileSync(
       scriptPath,
       buildServeAndRunScript({
+        server: wslServer,
         dist: toWslPath(join(repoRoot, config.buildDir)),
         port: options.port,
         bombadil: runtime.bombadil,

@@ -52,11 +52,13 @@ when it is launched. The runner exports it automatically.
   the WSL-to-Windows boundary. It logs
   `failed to instrument requested script: failed getting response body` and the
   application never executes (`dom_nodes: 45`, no clickable actions).
-- Serving the same Windows-built `dist-bombadil` from WSL loopback with
-  `python3 -m http.server` renders the application correctly and lets Bombadil
-  observe and act on it.
-- Therefore the runner serves `dist-bombadil` from WSL at
-  `http://127.0.0.1:<port>` and runs Bombadil against that loopback origin.
+- A Python HTTP server serves the Windows-built `dist-bombadil` from WSL at
+  `http://127.0.0.1:<port>`, where Bombadil can instrument the application.
+  The runner binds the port before launching Bombadil. Use distinct `--port`
+  values for concurrent runs.
+- Each run gets its own temporary directory for browser data. The WSL
+  supervisor reaps its own descendants, including detached Chromium children,
+  then releases the listener and removes its temporary directory.
 
 ## Commands
 
@@ -66,6 +68,9 @@ pnpm test:bombadil
 
 # Controlled failing case: must detect the intentional violation
 pnpm test:bombadil:violation
+
+# See the intentional violation return runner exit code 1
+node bombadil/run.mjs --spec intentional-violation --fixture interrupted-session
 
 # Custom run
 node bombadil/run.mjs --spec smoke --fixture interrupted-session --time-limit 10s
@@ -82,7 +87,10 @@ node bombadil/run.mjs --reproduce bombadil/traces/<run>.bin \
 
 Every exploration builds `dist-bombadil` with `vite build --mode bombadil`
 unless `--skip-build` is passed. The runner writes the WSL shell script next to
-the trace (`.sh`) so the exact runtime invocation can be inspected.
+the trace (`.sh`) and prints a replay command with the original specification,
+fixture, port, and viewport. When inspecting a saved trace separately, use the
+settings in its sibling `.sh` file to fill in the printed replay command.
+Reproduction writes its own trace under `bombadil/traces/`.
 
 ## Fixtures
 
@@ -121,8 +129,9 @@ Production builds do not contain this module or the `__MARROW_BOMBADIL__` API.
 | `2` | `--expect-violation` was requested but no violation was found |
 | `3` | Setup/runtime failure (missing WSL binaries, trace, build, etc.) |
 
-Bombadil exits `0` even when a property is violated, so the runner decides the
-result from `bombadil trace <trace> --json`.
+Bombadil v0.8.0 exits `2` when a property is violated. The runner reads
+`bombadil trace <trace> --json` to confirm and name the violation. A process
+failure or an outer timeout is reported as a runtime failure.
 
 ## Scope and limitations
 

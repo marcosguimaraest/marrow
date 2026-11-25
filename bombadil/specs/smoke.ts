@@ -1,4 +1,4 @@
-import { always, extract } from '@antithesishq/bombadil';
+import { always, eventually, extract } from '@antithesishq/bombadil';
 
 export * from '@antithesishq/bombadil/browser/defaults';
 
@@ -31,6 +31,8 @@ const observationKeys = extract((state) => {
   }).__MARROW_BOMBADIL__;
   return api ? Object.keys(api).sort() : [];
 });
+
+export const harnessEventuallyInstalls = eventually(() => observation.current !== null);
 
 export const observationStaysReadOnly = always(() => {
   const keys = observationKeys.current;

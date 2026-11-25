@@ -28,7 +28,7 @@ const observation = extract((state) => {
   return api ? api.read() : null;
 });
 
-export const waitForHarness = actions(() => (observation.current ? [] : ['Wait']));
+export const waitForHarness = actions(() => ['Wait']);
 
 export const harnessEventuallyInstalls = eventually(() => observation.current !== null);
 

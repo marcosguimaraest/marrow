@@ -1,3 +1,7 @@
+// @vitest-environment node
+
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   buildInspectArgs,
@@ -12,44 +16,57 @@ import { buildShellCommand, parseGateway, quoteShell, toWslPath } from '../bomba
 import { buildServeAndRunScript } from '../bombadil/lib/wsl-server.mjs';
 import { EXIT_CODES, evaluateOutcome, parseTimeLimit } from '../bombadil/lib/outcome.mjs';
 
+const linuxPython = process.platform === 'win32'
+  ? ['wsl', '-d', 'Ubuntu', '--', 'python3']
+  : ['python3'];
+const [pythonCommand, ...pythonPrefix] = linuxPython;
+const hasLinuxPython = ['linux', 'win32'].includes(process.platform)
+  && spawnSync(pythonCommand, [...pythonPrefix, '--version'], { timeout: 5000 }).status === 0;
+
 describe('Bombadil WSL app server', () => {
-  it('serves the Windows build from WSL loopback and cleans up every process', () => {
-    const script = buildServeAndRunScript({
-      dist: '/mnt/c/repo/dist-bombadil',
-      port: 4173,
-      bombadil: '/home/user/.local/bin/bombadil',
-      chrome: '/home/user/.local/chrome/chrome-headless-shell',
-      ldLibraryPath: '/home/user/.local/nss/usr/lib/x86_64-linux-gnu',
-      args: ['browser', 'test', 'http://127.0.0.1:4173', '/mnt/c/repo/spec.ts'],
-      timeoutSec: 55,
+  it.runIf(hasLinuxPython)('binds its own port and cleans only run-owned descendants', () => {
+    const server = toWslPath(fileURLToPath(new URL('../bombadil/lib/wsl-server.py', import.meta.url)));
+    const driver = toWslPath(fileURLToPath(new URL('./bombadil-wsl-server.py', import.meta.url)));
+    const template = buildServeAndRunScript({
+      server,
+      dist: '/RUN_DIR/dist',
+      port: 'RUN_PORT',
+      bombadil: '/RUN_DIR/fake-bombadil',
+      args: ['/RUN_DIR/run-state', 'RUN_PORT'],
+      timeoutSec: 2,
     });
 
-    expect(script).toContain(
-      'python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$DIST"'
-    );
-    expect(script).toContain('trap cleanup EXIT INT TERM');
-    expect(script).toContain('curl -sf "http://127.0.0.1:$PORT/"');
-    expect(script).toContain('kill "$SERVER_PID"');
-    expect(script).toContain("pgrep -f '[c]hrome-headless-shell'");
-    expect(script).toContain('timeout --signal=INT --kill-after=10s 55');
-    expect(script).toContain("'/home/user/.local/bin/bombadil' 'browser' 'test'");
-  });
+    const result = spawnSync(pythonCommand, [...pythonPrefix, driver], {
+      input: template,
+      encoding: 'utf8',
+      timeout: 15_000,
+    });
+
+    expect(result.status, `${result.error ?? ''}\n${result.stdout}\n${result.stderr}`).toBe(0);
+  }, 17_000);
 });
 
 describe('Bombadil result handling', () => {
+  it('reports a runner failure even when a partial trace has no violations', () => {
+    expect(evaluateOutcome({ processStatus: 124, violations: [] })).toEqual({
+      exitCode: EXIT_CODES.setupFailure,
+      status: 'runtime-failure',
+    });
+  });
+
   it('fails when a normal run finds a violation', () => {
     expect(evaluateOutcome({ expectViolation: false, violations: [] })).toEqual({
       exitCode: EXIT_CODES.pass,
       status: 'passed',
     });
-    expect(evaluateOutcome({ expectViolation: false, violations: [{ name: 'x' }] })).toEqual({
+    expect(evaluateOutcome({ expectViolation: false, processStatus: 2, violations: [{ name: 'x' }] })).toEqual({
       exitCode: EXIT_CODES.unexpectedViolation,
       status: 'unexpected-violation',
     });
   });
 
   it('passes only when the controlled failing case actually violates', () => {
-    expect(evaluateOutcome({ expectViolation: true, violations: [{ name: 'intentional' }] })).toEqual({
+    expect(evaluateOutcome({ expectViolation: true, processStatus: 2, violations: [{ name: 'intentional' }] })).toEqual({
       exitCode: EXIT_CODES.pass,
       status: 'expected-violation-detected',
     });
@@ -107,11 +124,13 @@ describe('Bombadil command builders', () => {
     expect(args.slice(-2)).toEqual([base.origin, base.spec]);
   });
 
-  it('builds a reproduction command without exploration-only flags', () => {
-    const args = buildReproduceArgs(base);
+  it('builds a reproduction command with a persistent output trace', () => {
+    const replayTrace = '/mnt/c/repo/bombadil/traces/replay.bin';
+    const args = buildReproduceArgs({ ...base, replayTrace });
 
     expect(args).toContain('--reproduce');
     expect(args).toEqual(expect.arrayContaining(['--reproduce', base.trace]));
+    expect(args).toEqual(expect.arrayContaining(['--output-path', replayTrace]));
     expect(args).not.toContain('--time-limit');
     expect(args).not.toContain('--exit-on-violation');
     expect(args.slice(-2)).toEqual([base.origin, base.spec]);
