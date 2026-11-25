@@ -4,6 +4,7 @@ import type { DailyStats } from '../domain/daily-stats';
 import type { GoalWithProgress } from '../domain/goal';
 import type { MilestoneWithProgress } from '../domain/milestone';
 import type { Session } from '../domain/session';
+import { SqliteSessionRepository } from '../infra/sqlite-session-repository';
 import type { SessionStoreState } from '../stores/session-store';
 import {
   BOMBADIL_OBSERVATION_VERSION,
@@ -11,6 +12,7 @@ import {
   installBombadilObservation,
   parseBombadilSearch,
   shouldInstallBombadilHarness,
+  type BombadilObservationApi,
   type ObservationSources,
 } from './bombadil-observation';
 
@@ -63,6 +65,7 @@ function sources(): ObservationSources {
     }),
     view: () => 'HUB',
     dailyStats: () => ({ todaySessions: [session], stats, loading: false }),
+    persistedSessions: () => [session],
     categories: () => ({ categories: [category], selectedCategoryId: 'cat_study', loading: false }),
     goals: () => ({
       goalsWithProgress: [] as GoalWithProgress[],
@@ -111,19 +114,11 @@ describe('Bombadil observation contract', () => {
 
   it('exposes only a version and a read function, never a mutator', () => {
     const target = {} as Window & typeof globalThis;
-    const listeners: Array<() => void> = [];
-    const subscription = {
-      subscribe: (run: (value: unknown) => void) => {
-        listeners.push(() => run(undefined));
-        return () => {};
-      },
-    };
 
     const uninstall = installBombadilObservation({
       fixture: 'interrupted-session',
       target,
       sources: sources(),
-      subscriptions: [subscription],
     });
 
     const api = (target as unknown as { __MARROW_BOMBADIL__: Record<string, unknown> }).__MARROW_BOMBADIL__;
@@ -131,11 +126,37 @@ describe('Bombadil observation contract', () => {
     expect(api.version).toBe(BOMBADIL_OBSERVATION_VERSION);
     expect((api.read as () => { fixture: string | null })().fixture).toBe('interrupted-session');
 
-    listeners.forEach((run) => run());
-    expect((api.read as () => { fixture: string | null })().fixture).toBe('interrupted-session');
-
     uninstall();
     expect((target as unknown as { __MARROW_BOMBADIL__?: unknown }).__MARROW_BOMBADIL__).toBeUndefined();
+  });
+
+  it('reads persisted browser sessions before the Hub refreshes its daily history', async () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+    });
+    const repository = new SqliteSessionRepository();
+    const target = {} as Window & typeof globalThis & { __MARROW_BOMBADIL__: BombadilObservationApi };
+    const uninstall = installBombadilObservation({ target });
+    const read = target.__MARROW_BOMBADIL__.read;
+
+    try {
+      await repository.save({ ...session, status: 'RUNNING', completedAt: undefined });
+      const running = read();
+      expect(running.sessions).toEqual([]);
+      expect(running.persistedSessions).toEqual([
+        expect.objectContaining({ id: session.id, status: 'RUNNING' }),
+      ]);
+
+      await repository.update(session);
+      expect(read().persistedSessions).toEqual([session]);
+      expect(running.persistedSessions[0].status).toBe('RUNNING');
+      expect(Object.isFrozen(read().persistedSessions[0])).toBe(true);
+    } finally {
+      uninstall();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('installs only for the dedicated Bombadil build with an explicit URL gate', () => {

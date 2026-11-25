@@ -1,4 +1,4 @@
-import { get, type Readable } from 'svelte/store';
+import { get } from 'svelte/store';
 import type { Category } from '../domain/category';
 import type { DailyStats } from '../domain/daily-stats';
 import type { GoalFilter, GoalStoreState } from '../stores/goal-store';
@@ -27,6 +27,7 @@ export interface BombadilObservationSnapshot {
   readonly view: WindowViewMode;
   readonly session: Readonly<SessionStoreState>;
   readonly sessions: readonly Session[];
+  readonly persistedSessions: readonly Session[];
   readonly categories: readonly Category[];
   readonly goals: readonly GoalWithProgress[];
   readonly milestones: readonly MilestoneWithProgress[];
@@ -44,6 +45,7 @@ export interface ObservationSources {
   session: () => SessionStoreState;
   view: () => WindowViewMode;
   dailyStats: () => { todaySessions: Session[]; stats: DailyStats };
+  persistedSessions: () => Session[];
   categories: () => CategoryStoreState;
   goals: () => GoalStoreState;
   milestones: () => MilestoneStoreState;
@@ -58,26 +60,18 @@ export interface InstallBombadilObservationOptions {
   fixture?: string | null;
   target?: Window & typeof globalThis;
   sources?: ObservationSources;
-  subscriptions?: Readable<unknown>[];
 }
 
 const defaultSources: ObservationSources = {
   session: () => sessionStore.getSnapshot(),
   view: () => windowStore.getView(),
   dailyStats: () => get(dailyStatsStore),
+  // The browser session repository writes this snapshot before the Hub refreshes history.
+  persistedSessions: () => JSON.parse(localStorage.getItem('marrow_sessions_backup') ?? '[]') as Session[],
   categories: () => get(categoryStore),
   goals: () => get(goalStore),
   milestones: () => get(milestoneStore),
 };
-
-const defaultSubscriptions: Readable<unknown>[] = [
-  sessionStore,
-  dailyStatsStore,
-  categoryStore,
-  goalStore,
-  milestoneStore,
-  windowStore,
-];
 
 function cloneJson<T>(value: T): T {
   return typeof structuredClone === 'function'
@@ -116,6 +110,7 @@ export function createObservationSnapshot(
     view: sources.view(),
     session: cloneJson(session),
     sessions: cloneJson(daily.todaySessions),
+    persistedSessions: cloneJson(sources.persistedSessions()),
     categories: cloneJson(categories.categories),
     goals: cloneJson(goals.goalsWithProgress),
     milestones: cloneJson(milestones.milestonesWithProgress),
@@ -148,17 +143,10 @@ export function installBombadilObservation(
   const sources = options.sources ?? defaultSources;
   const target = options.target ?? window;
   const fixture = options.fixture ?? null;
-  let snapshot = createObservationSnapshot(sources, fixture);
-
-  const unsubscribers = (options.subscriptions ?? defaultSubscriptions).map((store) =>
-    store.subscribe(() => {
-      snapshot = createObservationSnapshot(sources, fixture);
-    })
-  );
 
   const api: BombadilObservationApi = Object.freeze({
     version: BOMBADIL_OBSERVATION_VERSION,
-    read: () => snapshot,
+    read: () => createObservationSnapshot(sources, fixture),
   });
 
   Object.defineProperty(target, '__MARROW_BOMBADIL__', {
@@ -169,7 +157,6 @@ export function installBombadilObservation(
   });
 
   return () => {
-    unsubscribers.forEach((unsubscribe) => unsubscribe());
     delete (target as unknown as { __MARROW_BOMBADIL__?: BombadilObservationApi }).__MARROW_BOMBADIL__;
   };
 }

@@ -3,22 +3,21 @@ import { actions, always, eventually, extract } from '@antithesishq/bombadil';
 // Deliberately no browser/defaults export: this specification verifies that the
 // seeded fixture stays stable, so Bombadil must not click or type on the page.
 
+interface SessionRecord {
+  id: string;
+  status: string;
+  actualFocusSec: number;
+  plannedDurationSec: number;
+  date: string;
+}
+
 interface Observation {
   version: number;
   fixture: string | null;
   ready: boolean;
-  session: {
-    activeSession: { id: string } | null;
-    focusRemainingSec: number;
-    isPaused: boolean;
-  };
-  sessions: Array<{
-    id: string;
-    status: string;
-    actualFocusSec: number;
-    plannedDurationSec: number;
-    date: string;
-  }>;
+  session: { activeSession: { id: string } | null };
+  sessions: SessionRecord[];
+  persistedSessions: SessionRecord[];
 }
 
 const observation = extract((state) => {
@@ -42,7 +41,7 @@ export const fixtureMatchesGate = always(() => {
   const snapshot = observation.current;
   if (!snapshot) return true;
   const expected = snapshot.fixture === 'interrupted-session' ? 1 : 0;
-  return snapshot.sessions.length === expected;
+  return snapshot.sessions.length === expected && snapshot.persistedSessions.length === expected;
 });
 
 export const fixtureKeepsFocusAccounting = always(() => {
@@ -54,5 +53,6 @@ export const fixtureKeepsFocusAccounting = always(() => {
   return fixture?.status === 'INTERRUPTED'
     && fixture.actualFocusSec === 600
     && fixture.plannedDurationSec === 1800
+    && snapshot.persistedSessions.some((session) => session.id === fixture.id && session.status === fixture.status)
     && snapshot.session.activeSession === null;
 });
