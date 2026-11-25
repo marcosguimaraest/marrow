@@ -269,6 +269,7 @@ const expirySteps: SessionStep[] = [
     check: (state, before) => {
       const row = committed(state, expirySession)!;
       return historyAgrees(state, expirySession) && row.actualFocusSec === row.plannedDurationSec
+        && state.time - before.time >= (timer(before).focusRemainingSec - 1) * 1000
         && row.pauseDurationSec === active(before)?.pauseDurationSec && state.snapshot.persistedSessions.length === 1;
     },
   },

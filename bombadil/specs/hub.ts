@@ -1,6 +1,6 @@
 import { extract, type Action } from '@antithesishq/bombadil/browser';
 import {
-  click, dialog, findButton, hitPoint, key, label, scenario, type Snapshot, type Step, typeText,
+  click, dialog, drawerSettled, findButton, hitPoint, key, label, scenario, type Snapshot, type Step, typeText,
 } from './browser.ts';
 
 export { browserHasNoUnexpectedErrors, harnessInstalls } from './browser.ts';
@@ -87,6 +87,7 @@ const surface = extract(({ document, window, lastAction }) => {
     control: new URL(window.location.href).searchParams.get('control'),
     time: window.performance.now(),
     fontsReady: document.fonts.status === 'loaded',
+    drawerSettled: drawerSettled(document),
     active: snapshot.session.activeSession?.id ?? null,
     recordCount: snapshot.persistedSessions.length,
     view: snapshot.view,
@@ -195,7 +196,7 @@ function contained(layout: Layout) {
 function drawerStep(name: string, expanded: boolean, control: ActionName = 'toggle'): HubStep {
   return {
     name, offers: offer(control),
-    settled: (state, before) => state.time - before.time >= 420,
+    settled: (state, before) => state.time - before.time >= 100 && state.drawerSettled,
     check: (state, before) => state.expanded === expanded && state.drawerHidden === !expanded
       && state.drawerInert === !expanded && contained(state.layout) && state.layout.actionsHittable
       && closeEnough(

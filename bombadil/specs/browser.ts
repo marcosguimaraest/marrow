@@ -67,6 +67,13 @@ export function dialog(document: Document, name: string) {
   }) ?? null;
 }
 
+export function drawerSettled(document: Document) {
+  return ['.stage-inner', '.planning-plane'].every((selector) => {
+    const element = document.querySelector(selector);
+    return element && element.getAnimations().every((animation) => animation.playState !== 'running' && !animation.pending);
+  });
+}
+
 export const key = (code: number): Action => ({ PressKey: { code } });
 export const typeText = (text: string): ActionTemplate => ({
   TypeText: { text: { Regexp: text.replace(/[.*+?^{}()|[\]\\]/g, '\\$&') } },
@@ -145,13 +152,17 @@ export function scenario<T extends { lastAction: Action | null; control: string 
 function sameAction(expected: ActionTemplate, actual: Action | null): boolean {
   if (!actual || typeof expected === 'string' || typeof actual === 'string') return expected === actual;
   if ('Click' in expected && 'Click' in actual) {
-    return expected.Click.point.x === actual.Click.point.x && expected.Click.point.y === actual.Click.point.y;
+    // The driver can round fractional coordinates from transformed elements.
+    const { point } = expected.Click;
+    return typeof point.x === 'number' && typeof point.y === 'number'
+      && Math.abs(point.x - actual.Click.point.x) <= 1 && Math.abs(point.y - actual.Click.point.y) <= 1;
   }
   if ('DoubleClick' in expected && 'DoubleClick' in actual) return true;
   if ('PressKey' in expected && 'PressKey' in actual) return expected.PressKey.code === actual.PressKey.code;
   if ('TypeText' in expected && 'TypeText' in actual) {
     const pattern = expected.TypeText.text;
-    return 'Regexp' in pattern && new RegExp('^(?:' + pattern.Regexp + ')$').test(actual.TypeText.text);
+    return typeof pattern === 'object' && 'Regexp' in pattern
+      && new RegExp('^(?:' + pattern.Regexp + ')$').test(actual.TypeText.text);
   }
   if ('ScrollDown' in expected && 'ScrollDown' in actual) return true;
   if ('ScrollUp' in expected && 'ScrollUp' in actual) return true;

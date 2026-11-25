@@ -23,6 +23,31 @@ async function openCategoryForm(page: Page) {
   return { setup, form: page.getByRole('dialog', { name: 'NOVA CATEGORIA' }) };
 }
 
+for (const viewport of fullscreenViewports) {
+  test(`right-click opens planning menus and Escape restores focus at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    await seedFormEntities(page);
+    const drawer = await openPlanning(page);
+    const menu = page.getByRole('menu', { name: 'Ações do planejamento' });
+
+    const goal = drawer.getByRole('button', { name: 'Selecionar meta: Meta vinculada editável' });
+    await goal.click({ button: 'right' });
+    await expect(menu.getByRole('menuitem').first()).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(goal).toBeFocused();
+
+    await drawer.getByRole('tab', { name: /MARCOS/ }).click();
+    const milestone = drawer.getByRole('button', { name: 'Expandir marco: Marco editável' });
+    await milestone.click({ button: 'right' });
+    await expect(menu.getByRole('menuitem').first()).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(milestone).toBeFocused();
+  });
+}
+
 async function assertDialogGeometry(page: Page, dialog: Locator, viewport: { width: number; height: number }) {
   const card = dialog.locator('div.fixed.inset-0 > div').first();
   await expect(card).toBeVisible();
