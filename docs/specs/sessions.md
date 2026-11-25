@@ -84,3 +84,7 @@ CREATE INDEX IF NOT EXISTS idx_sessions_goal_id ON sessions (goal_id);
    - `sessionStore` chama diretamente `SessionService`; não existe bridge nem store de widget.
    - Iniciar/retomar abre a concentração em `main`. Voltar ao Hub preserva a sessão e seus controles.
    - Havendo sessão ativa, iniciar apenas retorna à concentração. Atalhos respeitam carregamento, diálogos e campos de edição.
+
+## Verificação no navegador
+
+A suíte `session` acompanha a identidade e o foco acumulado ao alternar entre Hub e concentração, pausar e retomar. Confere o registro salvo após conclusão antecipada, expiração e interrupção e verifica a retomada do mesmo registro interrompido no dia. [Comandos e fixtures](../../bombadil/README.md)

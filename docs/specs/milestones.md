@@ -95,3 +95,7 @@ CREATE INDEX IF NOT EXISTS idx_milestones_category_id ON milestones (category_id
 - Durante a edição, os quatro estados de ciclo de vida ficam na lateral, junto ao aviso de que a mudança é aplicada às metas vinculadas. Na criação, esses controles não aparecem.
 - As ações ficam no rodapé do cartão e os campos não recebem uma região própria de rolagem.
 - A apresentação não consulta progresso adicional nem cria uma prévia de progresso; mostra apenas valores já presentes no formulário.
+
+## Verificação no navegador
+
+A suíte `planning` usa `planning-milestones` para exercitar edição, vínculos e mudanças de estado. Ao salvar uma mudança de estado pelo editor, o Hub atualiza as metas vinculadas e libera o alvo selecionado quando ele deixa de ser elegível. [Comandos e fixtures](../../bombadil/README.md)

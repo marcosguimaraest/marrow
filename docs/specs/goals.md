@@ -129,3 +129,7 @@ CREATE INDEX IF NOT EXISTS idx_goals_status ON goals (status);
 - O modal distribui título, descrição, milestone e categoria na coluna esquerda; tipo, duração alvo e as quatro cores de meta ficam na coluna direita.
 - Milestone e categoria usam seletores compactos. Escolher um milestone que tenha categoria aplica a categoria correspondente, preservando o comportamento existente.
 - Ações de salvar e cancelar permanecem juntas no rodapé do cartão, fora das colunas do formulário. O conteúdo não cria uma região própria de rolagem.
+
+## Verificação no navegador
+
+A suíte `planning` usa `planning-goals` para exercitar formulários e seleção de metas. As verificações comparam o alvo e o progresso apresentados com os dados da fixture após as mudanças. [Comandos e fixtures](../../bombadil/README.md)

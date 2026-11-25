@@ -1,11 +1,9 @@
 # Bombadil harness
 
-Phase-1 exploratory testing support for Marrow. It runs the production bundle in
+Exploratory testing for Marrow builds the application in Bombadil mode and runs it in
 Bombadil's headless Chromium inside WSL, seeds a deterministic browser-local
 fixture, publishes a frozen read-only observation snapshot to the specification,
 and stores an inspectable trace for every run.
-
-This directory is test tooling. It is not part of the desktop application.
 
 ## Pinned runtime
 
@@ -92,6 +90,31 @@ fixture, port, and viewport. When inspecting a saved trace separately, use the
 settings in its sibling `.sh` file to fill in the printed replay command.
 Reproduction writes its own trace under `bombadil/traces/`.
 
+## Domain suites
+
+The verified runs used Ubuntu WSL, Bombadil 0.8.0, and Chrome for Testing 158.0.8127.88. Session runs use Headless Shell. Install full Chrome for Hub and planning runs so the browser can deliver wheel events to nested scroll areas.
+
+```bash
+# Inside Ubuntu WSL, after the user-local setup above
+mkdir -p ~/.local/chrome
+curl -fLsS https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/linux64/chrome-linux64.zip -o /tmp/marrow-bombadil-chrome-linux64.zip
+python3 -m zipfile -e /tmp/marrow-bombadil-chrome-linux64.zip ~/.local/chrome
+chmod +x ~/.local/chrome/chrome-linux64/chrome ~/.local/chrome/chrome-linux64/chrome_crashpad_handler
+```
+
+```powershell
+pnpm exec vite build --mode bombadil
+node bombadil/run.mjs --spec session --fixture interrupted-session --time-limit 20s --port 4350 --width 1336 --height 768 --chrome-variant headless-shell --distro Ubuntu --skip-build
+node bombadil/run.mjs --spec session --fixture session-expiry --time-limit 18s --port 4351 --width 1336 --height 768 --chrome-variant headless-shell --distro Ubuntu --skip-build
+node bombadil/run.mjs --spec hub --fixture hub-dense --time-limit 16s --port 4352 --width 1336 --height 768 --chrome-variant full --distro Ubuntu --skip-build
+node bombadil/run.mjs --spec hub --fixture hub-dense --time-limit 16s --port 4353 --width 1920 --height 1080 --chrome-variant full --distro Ubuntu --skip-build
+node bombadil/run.mjs --spec planning --fixture planning-categories --time-limit 12s --port 4354 --width 1336 --height 768 --chrome-variant full --distro Ubuntu --skip-build
+node bombadil/run.mjs --spec planning --fixture planning-goals --time-limit 15s --port 4384 --width 1920 --height 1080 --chrome-variant full --distro Ubuntu --skip-build
+node bombadil/run.mjs --spec planning --fixture planning-milestones --time-limit 12s --port 4356 --width 1336 --height 768 --chrome-variant full --distro Ubuntu --skip-build
+```
+
+The runner counts reached checkpoints per fixture. The expected counts in command order are 29, 5, 67, 67, 29, 49 and 68. Inspect a failure using the saved trace and replay with the original fixture, control, browser variant, port and viewport. A controlled double-start violation reproduced. A replay of early completion diverged when a timer tick changed the next available action.
+
 ## Fixtures
 
 Fixtures are selected through the URL gate and seeded before the Svelte app
@@ -101,6 +124,9 @@ mounts:
 - `interrupted-session`: one deterministic same-day `INTERRUPTED` session with
   `600s` accumulated focus, `1800s` planned, and `120s` paused. Seeding is
   idempotent, so reloads cannot duplicate the record.
+- `session-expiry` starts with 1,790 of 1,800 focus seconds saved so the test can resume and observe natural expiry in real time.
+- `hub-dense` supplies enough content to exercise drawer, card and panel scrolling at both supported viewports.
+- `planning-categories`, `planning-goals` and `planning-milestones` seed the relationships needed to check editor behavior and persisted changes.
 
 The browser fallback repositories store the fixture in `localStorage`; the
 native SQLite database is never touched.
@@ -125,7 +151,7 @@ Production builds do not contain this module or the `__MARROW_BOMBADIL__` API.
 | Code | Meaning |
 | --- | --- |
 | `0` | Run passed, or the expected violation was detected |
-| `1` | Unexpected violation found |
+| `1` | Unexpected violation or missing required transition |
 | `2` | `--expect-violation` was requested but no violation was found |
 | `3` | Setup/runtime failure (missing WSL binaries, trace, build, etc.) |
 
@@ -140,4 +166,4 @@ failure or an outer timeout is reported as a runtime failure.
 - Bombadil reproduction is best-effort and may report divergence.
 - Traces are local and ignored by Git (`bombadil/traces/`). Attach the relevant
   trace and the printed inspect/reproduce commands when reporting a failure.
-- CI adoption is intentionally out of scope for phase 1.
+- The suites run locally.

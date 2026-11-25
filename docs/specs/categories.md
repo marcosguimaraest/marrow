@@ -54,3 +54,7 @@ CREATE TABLE IF NOT EXISTS categories (
 - O modal tem duas etapas explícitas: informar o nome e escolher um ícone entre os quinze identificadores já disponíveis.
 - Avançar, voltar e escolher um ícone preservam o rascunho sem salvar. A gravação acontece apenas pela ação de salvar na etapa de ícone.
 - Edição inicia com os valores atuais da categoria. A navegação das etapas não adiciona confirmação nem uma região própria de rolagem.
+
+## Verificação no navegador
+
+A suíte `planning` usa `planning-categories` para criar e editar categorias pela interface e verificar as proteções de desativação no repositório do navegador. [Comandos e fixtures](../../bombadil/README.md)

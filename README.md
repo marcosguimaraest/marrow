@@ -35,10 +35,9 @@ No Hub desktop, a lista de metas e marcos e a coluna central rolam separadamente
 
 ![Painel de Concentração Analog Brutalism](marrow_design/stitch_design_system_foundation/marrow_painel_de_concentra_o_analog_brutalism/screen.png)
 
-### 2. Mini Widget Overlay Flutuante (Always on Top)
-Janela compacta flutuante com alça de pino (`push_pin`), telemetria de 12 blocos, pausas técnicas rápidas e modo pílula minimizada para acompanhar seu fluxo sem disputar a tela com sua ferramenta de trabalho.
+### 2. Concentração em janela única
 
-![Mini Widget Windows Style](marrow_design/stitch_design_system_foundation/marrow_widget_flutuante_de_concentra_o_windows_style/screen.png)
+O Hub e a tela de concentração compartilham a mesma sessão. Voltar ao Hub preserva o foco acumulado e permite controlar o bloco pela janela principal.
 
 ---
 
@@ -111,6 +110,10 @@ pnpm tauri dev
 # Ou apenas o servidor Vite (navegador)
 pnpm dev
 ```
+
+### Exploração de sessões, Hub e planejamento
+
+Com Ubuntu no WSL configurado, rode `pnpm test:bombadil` para validar o ambiente. As suítes de domínio exercitam ações na interface, conferem o estado salvo no navegador e falham quando uma transição obrigatória fica pendente. Os comandos das sete execuções, a instalação do Chrome e as instruções para investigar um trace estão no [guia do Bombadil](bombadil/README.md).
 
 ### Testes & Qualidade de Código
 

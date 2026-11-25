@@ -55,3 +55,7 @@ Produção ignora hash/atalho de preview e não inclui seu código JavaScript. H
 Redesign de `ActiveSessionView` e decomposição dos modais são trabalhos separados. PiP foi retirado; consulte [janela única](widget-pip.md).
 
 `pnpm test`, `pnpm check`, `pnpm build` e `pnpm test:e2e` verificam componentes, integração, tokens e geometria/renderização do Hub. Playwright roda separado do Vitest/jsdom; seus fixtures importam o URL exato do módulo de stores já carregado para manter a mesma identidade de stores da interface. Para isolar o servidor de outro worktree, defina `MARROW_E2E_PORT` com uma porta livre; o Playwright iniciará seu próprio Vite sem reaproveitar um servidor existente. Testes do Hub usam stores reais com repositórios em memória; componentes puros montam com props sem banco ou APIs nativas.
+
+## Verificação no navegador
+
+A suíte `hub` usa a fixture `hub-dense` em 1336×768 e 1920×1080. Ela verifica rolagem interna, abertura e fechamento de painéis, menus e diálogos, atalhos e restauração do foco. O Playwright complementa a cobertura de clique direito e navegação com Shift+Tab. [Comandos e fixtures](../../bombadil/README.md)
