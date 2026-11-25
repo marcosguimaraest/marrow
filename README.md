@@ -31,6 +31,8 @@ Construído com a estética **Analog Brutalism**: caderno milimetrado, blocos de
 ### 1. Painel de Concentração (Expanded Bento Hub)
 Visão expandida monumental para planejamento de ciclo, disparo de blocos deliberados e acompanhamento do saldo de energia diária.
 
+No Hub desktop, a lista de metas e marcos e a coluna central rolam separadamente quando necessário, mantendo as ações principais acessíveis em viewports como 1366×768.
+
 ![Painel de Concentração Analog Brutalism](marrow_design/stitch_design_system_foundation/marrow_painel_de_concentra_o_analog_brutalism/screen.png)
 
 ### 2. Mini Widget Overlay Flutuante (Always on Top)
@@ -119,6 +121,9 @@ pnpm test
 # Executar checagem de tipos estrita (Svelte + TypeScript)
 pnpm check
 
+# Rodar testes de navegador do Hub
+pnpm test:e2e
+
 # Build de produção do frontend
 pnpm build
 
@@ -126,11 +131,14 @@ pnpm build
 pnpm tauri build
 ```
 
+Para executar os testes de navegador em um worktree separado, defina `MARROW_E2E_PORT` para uma porta livre. Por exemplo, no PowerShell: `$env:MARROW_E2E_PORT = '1441'; pnpm test:e2e`.
+
 ---
 
 ## 📚 Documentação Técnica
 
 - [Arquitetura do Sistema](docs/architecture.md)
+- [Especificação: Hub](docs/specs/hub.md)
 - [Especificação: Domínio de Sessões & SQLite](docs/specs/sessions.md)
 - [Especificação: Categorias de Trabalho](docs/specs/categories.md)
 - [Especificação: Sistema de Metas](docs/specs/goals.md)

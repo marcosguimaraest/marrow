@@ -10,7 +10,7 @@
 - `PlanningDrawer`/`GoalCard`/`MilestoneCard`: filtros, criação, seleção, progresso sólido, hierarquia e ações de contexto.
 - `FocusSetup`/`FocusSummary`/`DailyOverview`/`HubPanel`: configuração, alvo/sessão, estatísticas/histórico e painéis.
 
-O drawer fechado permanece montado para transição, mas fica inerte, invisível e oculto da árvore acessível. Inputs, abas e expansões usam IDs por instância. Nos alvos fullscreen 1336×768 e 1920×1080, o Hub ocupa a altura do viewport, reserva TopBar e BottomBar no fluxo normal e limita o stage ao espaço restante; o documento não rola. Tratamento de telas pequenas e janelas menores continua fora deste escopo.
+O drawer fechado permanece montado para transição, mas fica inerte, invisível e oculto da árvore acessível. Inputs, abas e expansões usam IDs por instância. Nos viewports desktop verificados de 1336×768, 1366×768, 1366×697 e 1920×1080, o Hub ocupa a altura do viewport, reserva TopBar e BottomBar no fluxo normal e limita o stage ao espaço restante; o documento não rola. Tratamento de telas menores continua fora deste escopo.
 
 ## Quadro fullscreen e rolagem interna
 
@@ -19,7 +19,8 @@ O drawer fechado permanece montado para transição, mas fica inerte, invisível
 - SC2: no milestone expandido, a lista de metas vinculadas possui sua própria região de rolagem contínua. O cabeçalho do milestone e a ação para vincular meta ficam fora dessa região.
 - SC4/SC5/SC6: o conteúdo de estatísticas, histórico ou ajustes rola dentro do corpo do HubPanel; seu título e ação Fechar ficam estacionários.
 - As regiões usam input nativo contínuo e a apresentação de scrollbar existente. Não há snapping, interceptação de roda, novo efeito de rolagem ou regra de reset de posição.
-- FocusSummary (SC3), ConfirmModal (SC10) e menu de contexto (SC11) mantêm sua apresentação e comportamento existentes. O layout do Hub não altera ActiveSessionView nem a rolagem do catálogo de componentes de desenvolvimento.
+- Quando o conteúdo central excede a altura disponível no desktop, essa coluna rola independentemente da lista de planejamento. Assim, o relógio, os detalhes e ações da meta ou sessão e Configurar Bloco permanecem alcançáveis. Conteúdo curto permanece centralizado.
+- ConfirmModal (SC10) e menu de contexto (SC11) mantêm sua apresentação e comportamento existentes. O layout do Hub não altera ActiveSessionView nem a rolagem do catálogo de componentes de desenvolvimento.
 
 ## Interação
 
@@ -53,4 +54,4 @@ Produção ignora hash/atalho de preview e não inclui seu código JavaScript. H
 
 Redesign de `ActiveSessionView` e decomposição dos modais são trabalhos separados. PiP foi retirado; consulte [janela única](widget-pip.md).
 
-`pnpm test`, `pnpm check`, `pnpm build` e `pnpm test:e2e` verificam componentes, integração, tokens e geometria/renderização do Hub. Playwright roda separado do Vitest/jsdom; seus fixtures importam o URL exato do módulo de stores já carregado para manter a mesma identidade de stores da interface. Testes do Hub usam stores reais com repositórios em memória; componentes puros montam com props sem banco ou APIs nativas.
+`pnpm test`, `pnpm check`, `pnpm build` e `pnpm test:e2e` verificam componentes, integração, tokens e geometria/renderização do Hub. Playwright roda separado do Vitest/jsdom; seus fixtures importam o URL exato do módulo de stores já carregado para manter a mesma identidade de stores da interface. Para isolar o servidor de outro worktree, defina `MARROW_E2E_PORT` com uma porta livre; o Playwright iniciará seu próprio Vite sem reaproveitar um servidor existente. Testes do Hub usam stores reais com repositórios em memória; componentes puros montam com props sem banco ou APIs nativas.
