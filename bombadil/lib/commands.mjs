@@ -1,7 +1,8 @@
-export function withBombadilGate(origin, fixture = 'empty') {
+export function withBombadilGate(origin, fixture = 'empty', control = null) {
   const url = new URL(origin);
   url.searchParams.set('bombadil', '1');
   url.searchParams.set('fixture', fixture);
+  if (control) url.searchParams.set('control', control);
   return url.toString();
 }
 

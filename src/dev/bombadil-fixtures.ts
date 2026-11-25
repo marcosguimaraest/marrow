@@ -3,11 +3,12 @@ import type { ICategoryRepository } from '../domain/category-repository';
 import type { Session } from '../domain/session';
 import { getLocalDateString } from '../domain/date-utils';
 
-export const BOMBADIL_FIXTURES = ['empty', 'interrupted-session'] as const;
+export const BOMBADIL_FIXTURES = ['empty', 'interrupted-session', 'session-expiry'] as const;
 export type BombadilFixtureName = (typeof BOMBADIL_FIXTURES)[number];
 
 export const BOMBADIL_FIXTURE_IDS = {
   interruptedSession: 'bombadil-interrupted-1',
+  expirySession: 'bombadil-expiry-1',
 } as const;
 
 export interface BombadilFixtureDependencies {
@@ -39,12 +40,13 @@ export async function applyBombadilFixture(
   const startedAt = new Date(`${today}T12:00:00`).toISOString();
   const completedAt = new Date(`${today}T12:10:00`).toISOString();
 
+  const expiry = name === 'session-expiry';
   const session: Session = {
-    id: BOMBADIL_FIXTURE_IDS.interruptedSession,
-    mission: 'Bombadil fixture: sessão interrompida',
+    id: expiry ? BOMBADIL_FIXTURE_IDS.expirySession : BOMBADIL_FIXTURE_IDS.interruptedSession,
+    mission: expiry ? 'Bombadil fixture: expiração' : 'Bombadil fixture: sessão interrompida',
     territory: 'ESTUDO_LEITURA',
     plannedDurationSec: 1800,
-    actualFocusSec: 600,
+    actualFocusSec: expiry ? 1790 : 600,
     pauseDurationSec: 120,
     shieldEnabled: true,
     status: 'INTERRUPTED',

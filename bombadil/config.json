@@ -11,5 +11,6 @@
   "buildDir": "dist-bombadil",
   "traceDir": "bombadil/traces",
   "defaultPort": 4173,
-  "fixtures": ["empty", "interrupted-session"]
+  "fixtures": ["empty", "interrupted-session", "session-expiry"],
+  "domainSpecs": ["session"]
 }

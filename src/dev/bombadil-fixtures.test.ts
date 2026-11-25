@@ -20,7 +20,7 @@ function dependencies() {
 
 describe('Bombadil fixtures', () => {
   it('recognizes only the documented fixture names', () => {
-    expect(BOMBADIL_FIXTURES).toEqual(['empty', 'interrupted-session']);
+    expect(BOMBADIL_FIXTURES).toEqual(['empty', 'interrupted-session', 'session-expiry']);
     expect(isBombadilFixtureName('interrupted-session')).toBe(true);
     expect(isBombadilFixtureName('empty')).toBe(true);
     expect(isBombadilFixtureName('random')).toBe(false);
@@ -59,6 +59,22 @@ describe('Bombadil fixtures', () => {
     await applyBombadilFixture('interrupted-session', deps);
 
     expect(await deps.sessionRepository.findAll()).toHaveLength(1);
+  });
+
+  it('seeds a separate same-day session with ten seconds remaining for real-time expiry', async () => {
+    const deps = dependencies();
+    await applyBombadilFixture('session-expiry', deps);
+
+    expect(await deps.sessionRepository.findAll()).toEqual([
+      expect.objectContaining({
+        id: BOMBADIL_FIXTURE_IDS.expirySession,
+        date: today,
+        status: 'INTERRUPTED',
+        plannedDurationSec: 1800,
+        actualFocusSec: 1790,
+        pauseDurationSec: 120,
+      }),
+    ]);
   });
 
   it('rejects an unknown fixture instead of silently running unseeded', async () => {

@@ -83,10 +83,10 @@ No data schema change is proposed. Any test-only observation contract must remai
 - [x] Verify Bombadil and Chromium launch in the selected local runtime, including WSL-to-app connectivity, and pin a compatible Bombadil version.
 - [x] Establish isolated fixtures, bounded execution, trace capture, inspect/reproduce commands, and process cleanup. Demonstrate detection of an intentional violation.
 - [x] Map the session controls and verify the read-only observation of committed browser session records alongside live focus and daily history.
-- [ ] Implement session navigation and concurrency properties with targeted generated actions. Confirm detection using a controlled failing case before completing the assertions.
-- [ ] Implement pause/resume properties for both pause modes, including focus accounting and ticking tolerances.
-- [ ] Implement early completion, natural expiry, interruption cancellation/confirmation, and same-day resumption properties with observable transition coverage.
-- [ ] Run the complete session suite, investigate any failures, and complete pnpm test, pnpm check, and relevant pnpm test:e2e checks.
+- [x] Implement session navigation and concurrency properties with targeted generated actions. Confirm detection using a controlled failing case before completing the assertions.
+- [x] Implement pause/resume properties for both pause modes, including focus accounting and ticking tolerances.
+- [x] Implement early completion, natural expiry, interruption cancellation/confirmation, and same-day resumption properties with observable transition coverage.
+- [x] Run the complete session suite, investigate any failures, and complete pnpm test, pnpm check, and relevant pnpm test:e2e checks.
 - [x] Map Hub overlays, keyboard paths, and fullscreen measurements for the next suite.
 - [ ] Implement and run Hub/modal coverage under R8-R9 using the shared harness and a failing case for each new behavior check.
 - [x] Map planning edits and relationships. Verify that editing a milestone's lifecycle refreshes the linked goal cards and clears a completed target.
