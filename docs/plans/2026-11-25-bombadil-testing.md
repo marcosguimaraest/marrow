@@ -88,7 +88,7 @@ No data schema change is proposed. Any test-only observation contract must remai
 - [x] Implement early completion, natural expiry, interruption cancellation/confirmation, and same-day resumption properties with observable transition coverage.
 - [x] Run the complete session suite, investigate any failures, and complete pnpm test, pnpm check, and relevant pnpm test:e2e checks.
 - [x] Map Hub overlays, keyboard paths, and fullscreen measurements for the next suite.
-- [ ] Implement and run Hub/modal coverage under R8-R9 using the shared harness and a failing case for each new behavior check.
+- [x] Implement and run Hub/modal coverage under R8-R9 using the shared harness and a failing case for each new behavior check.
 - [x] Map planning edits and relationships. Verify that editing a milestone's lifecycle refreshes the linked goal cards and clears a completed target.
 - [ ] Implement and run planning integrity coverage under R10 using seeded relationships and a failing case for each new behavior check.
 - [ ] Verify all three suites, document their actual scope and runtime limitations, synchronize specs, record any important technical decision in an ADR, and remove this temporary plan.

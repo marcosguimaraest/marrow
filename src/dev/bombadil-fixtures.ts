@@ -1,9 +1,11 @@
 import type { ISessionRepository } from '../domain/session-repository';
 import type { ICategoryRepository } from '../domain/category-repository';
+import type { IGoalRepository } from '../domain/goal-repository';
+import type { IMilestoneRepository } from '../domain/milestone-repository';
 import type { Session } from '../domain/session';
 import { getLocalDateString } from '../domain/date-utils';
 
-export const BOMBADIL_FIXTURES = ['empty', 'interrupted-session', 'session-expiry'] as const;
+export const BOMBADIL_FIXTURES = ['empty', 'interrupted-session', 'session-expiry', 'hub-dense'] as const;
 export type BombadilFixtureName = (typeof BOMBADIL_FIXTURES)[number];
 
 export const BOMBADIL_FIXTURE_IDS = {
@@ -14,6 +16,8 @@ export const BOMBADIL_FIXTURE_IDS = {
 export interface BombadilFixtureDependencies {
   sessionRepository: ISessionRepository;
   categoryRepository: ICategoryRepository;
+  goalRepository?: IGoalRepository;
+  milestoneRepository?: IMilestoneRepository;
   getCurrentDate?: () => string;
 }
 
@@ -37,6 +41,11 @@ export async function applyBombadilFixture(
   if (name === 'empty') return;
 
   const today = dependencies.getCurrentDate?.() ?? getLocalDateString();
+  if (name === 'hub-dense') {
+    await seedDenseHub(dependencies, today);
+    return;
+  }
+
   const startedAt = new Date(`${today}T12:00:00`).toISOString();
   const completedAt = new Date(`${today}T12:10:00`).toISOString();
 
@@ -62,5 +71,47 @@ export async function applyBombadilFixture(
     await dependencies.sessionRepository.update(session);
   } else {
     await dependencies.sessionRepository.save(session);
+  }
+}
+
+async function seedDenseHub(dependencies: BombadilFixtureDependencies, today: string): Promise<void> {
+  const { categoryRepository, goalRepository, milestoneRepository, sessionRepository } = dependencies;
+  if (!goalRepository || !milestoneRepository) {
+    throw new Error('The dense Hub fixture needs goal and milestone repositories');
+  }
+
+  for (let index = 0; index < 24; index++) {
+    const categoryId = `bombadil-hub-category-${index}`;
+    await categoryRepository.createCategory({ id: categoryId, name: `Categoria de painel ${index}`, icon: 'folder' });
+    const startedAt = new Date(`${today}T12:${String(index).padStart(2, '0')}:00`).toISOString();
+    await sessionRepository.save({
+      id: `bombadil-hub-session-${index}`,
+      mission: `Histórico de teste ${index}`,
+      territory: 'ESTUDO_LEITURA',
+      plannedDurationSec: 1800,
+      actualFocusSec: 60 + index,
+      pauseDurationSec: 0,
+      shieldEnabled: false,
+      status: 'COMPLETED',
+      startedAt,
+      completedAt: startedAt,
+      date: today,
+      categoryId,
+    });
+  }
+
+  for (let index = 0; index < 8; index++) {
+    await milestoneRepository.create({ id: `bombadil-hub-milestone-${index}`, title: `Marco de painel ${index}`, categoryId: 'cat_study' });
+  }
+  for (let index = 0; index < 36; index++) {
+    await goalRepository.createGoal({
+      id: `bombadil-hub-goal-${index}`,
+      title: `Meta de painel ${index}`,
+      description: 'Conteúdo de fixture para verificar o alcance dos cartões.',
+      categoryId: 'cat_study',
+      type: index < 12 ? 'CYCLE' : 'FIXED_DAILY',
+      targetDurationSec: 3600,
+      milestoneId: index < 12 ? 'bombadil-hub-milestone-0' : undefined,
+    });
   }
 }

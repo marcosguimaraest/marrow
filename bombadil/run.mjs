@@ -35,6 +35,7 @@ function parseArgs(argv) {
     timeLimit: config.timeLimit,
     width: config.viewport.width,
     height: config.viewport.height,
+    chromeVariant: config.chromeVariant,
     expectViolation: false,
     skipBuild: false,
     skipVersionCheck: false,
@@ -76,6 +77,9 @@ function parseArgs(argv) {
       case '--height':
         options.height = Number(next());
         break;
+      case '--chrome-variant':
+        options.chromeVariant = next();
+        break;
       case '--expect-violation':
         options.expectViolation = true;
         break;
@@ -105,6 +109,9 @@ function parseArgs(argv) {
   if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535) {
     fail('--port must be an integer between 1 and 65535');
   }
+  if (!['full', 'headless-shell'].includes(options.chromeVariant)) {
+    fail('--chrome-variant must be full or headless-shell');
+  }
 
   return options;
 }
@@ -121,6 +128,7 @@ Options:
   --time-limit <duration>  Bombadil exploration budget, e.g. 30s (default: ${config.timeLimit})
   --width <px>             Viewport width (default: ${config.viewport.width})
   --height <px>            Viewport height (default: ${config.viewport.height})
+  --chrome-variant <mode>  Bombadil Chrome driver mode (default: ${config.chromeVariant})
   --expect-violation       Succeed only when the trace contains a violation
   --skip-build             Reuse dist-bombadil from a previous build
   --skip-version-check     Do not enforce the pinned Bombadil/Chrome versions
@@ -212,7 +220,9 @@ function resolveRuntime(options) {
   const paths = {
     home,
     bombadil: `${home}/.local/bin/bombadil`,
-    chrome: `${home}/.local/chrome/chrome-headless-shell-linux64/chrome-headless-shell`,
+    chrome: options.chromeVariant === 'full'
+      ? `${home}/.local/chrome/chrome-linux64/chrome`
+      : `${home}/.local/chrome/chrome-headless-shell-linux64/chrome-headless-shell`,
     ldLibraryPath: `${home}/.local/nss/usr/lib/x86_64-linux-gnu`,
   };
 
@@ -358,8 +368,8 @@ function printTraceSummary(tracePath, traceWsl, runtime, { entries, violations }
   console.log('Reproduce (best effort):');
   const quote = (value) => `'${String(value).replace(/'/g, "''")}'`;
   const replayOptions = options
-    ? `--spec ${quote(options.spec)} --fixture ${quote(options.fixture)} --port ${options.port} --width ${options.width} --height ${options.height} --distro ${quote(options.distro)}${options.control ? ` --control ${quote(options.control)}` : ''}`
-    : '--spec <spec> --fixture <fixture> --port <port> --width <width> --height <height> --distro <distro>';
+    ? `--spec ${quote(options.spec)} --fixture ${quote(options.fixture)} --port ${options.port} --width ${options.width} --height ${options.height} --distro ${quote(options.distro)} --chrome-variant ${options.chromeVariant}${options.control ? ` --control ${quote(options.control)}` : ''}`
+    : '--spec <spec> --fixture <fixture> --port <port> --width <width> --height <height> --distro <distro> --chrome-variant <mode>';
   console.log(`  node bombadil/run.mjs --reproduce ${quote(tracePath)} ${replayOptions}`);
 }
 
@@ -387,7 +397,7 @@ async function runExploration(options) {
     timeLimit: options.timeLimit,
     width: options.width,
     height: options.height,
-    chromeVariant: config.chromeVariant,
+    chromeVariant: options.chromeVariant,
   });
 
   console.log(`\nExploring ${origin}`);
@@ -466,7 +476,7 @@ async function reproduce(options) {
     replayTrace: toWslPath(replayTrace),
     width: options.width,
     height: options.height,
-    chromeVariant: config.chromeVariant,
+    chromeVariant: options.chromeVariant,
   });
 
   const tempDir = mkdtempSync(join(tmpdir(), 'bombadil-reproduce-'));

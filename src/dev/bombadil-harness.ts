@@ -2,7 +2,9 @@ import {
   categoryRepository,
   categoryStore,
   dailyStatsStore,
+  goalRepository,
   goalStore,
+  milestoneRepository,
   milestoneStore,
   sessionRepository,
 } from '../stores';
@@ -23,7 +25,7 @@ export async function installBombadilHarness(): Promise<boolean> {
     throw new Error(`Unknown Bombadil fixture: ${fixture}`);
   }
 
-  await applyBombadilFixture(fixture, { sessionRepository, categoryRepository });
+  await applyBombadilFixture(fixture, { sessionRepository, categoryRepository, goalRepository, milestoneRepository });
   await categoryStore.init();
   await dailyStatsStore.refresh();
   await goalStore.refresh();

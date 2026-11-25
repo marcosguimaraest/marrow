@@ -20,7 +20,7 @@ function dependencies() {
 
 describe('Bombadil fixtures', () => {
   it('recognizes only the documented fixture names', () => {
-    expect(BOMBADIL_FIXTURES).toEqual(['empty', 'interrupted-session', 'session-expiry']);
+    expect(BOMBADIL_FIXTURES).toEqual(['empty', 'interrupted-session', 'session-expiry', 'hub-dense']);
     expect(isBombadilFixtureName('interrupted-session')).toBe(true);
     expect(isBombadilFixtureName('empty')).toBe(true);
     expect(isBombadilFixtureName('random')).toBe(false);
