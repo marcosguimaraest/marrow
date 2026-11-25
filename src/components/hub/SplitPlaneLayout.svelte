@@ -25,7 +25,9 @@
       {@render drawer?.()}
     </aside>
     <section aria-label="Painel Central de Foco" class="clock-plane">
-      {@render children?.()}
+      <div class="clock-content">
+        {@render children?.()}
+      </div>
     </section>
   </div>
 </div>
@@ -52,6 +54,7 @@
   .planning-plane {
     display: flex;
     min-width: 0;
+    min-height: 0;
     max-width: 28.75rem;
     max-height: 0;
     overflow: hidden;
@@ -73,12 +76,33 @@
   }
 
   .clock-plane {
-    display: flex;
     min-width: 0;
+    min-height: 0;
+    max-height: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: 0.5rem;
+  }
+
+  .clock-content {
+    display: flex;
+    min-height: 100%;
+    width: 100%;
+    flex: 0 0 auto;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    padding: 0.5rem;
+  }
+
+  @media (min-width: 768px) {
+    .stage-inner {
+      grid-template-rows: minmax(0, 1fr);
+      align-items: stretch;
+    }
+
+    .clock-plane {
+      height: 100%;
+    }
   }
 
   @media (max-width: 767px) {
@@ -110,5 +134,9 @@
   @media (min-width: 768px) and (max-height: 850px) {
     .split-plane { padding-block: 0.75rem; }
     .clock-plane { padding: 0; }
+  }
+
+  @media (min-width: 768px) and (max-height: 760px) {
+    .split-plane { padding-block: 0.5rem; }
   }
 </style>

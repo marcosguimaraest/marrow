@@ -42,4 +42,9 @@
     .kinetic-clock { width: 16rem; height: 16rem; margin-bottom: 0.75rem; }
     .clock-face { width: 10rem; height: 10rem; }
   }
+
+  @media (min-width: 768px) and (max-height: 760px) {
+    .kinetic-clock { width: 13rem; height: 13rem; margin-bottom: 0.5rem; }
+    .clock-face { width: 8.5rem; height: 8.5rem; }
+  }
 </style>

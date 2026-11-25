@@ -1,5 +1,64 @@
-import { expect, test } from '@playwright/test';
-import { fullscreenViewports, frameGeometry, inspectHubSession, returnToHub, seedPanelContent, seedPlanning } from './helpers/hub-fixtures';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { centerScrollMetrics, compactDesktopViewports, frameGeometry, hubViewports, inspectHubSession, longTargetCopy, returnToHub, scrollCenterToEdge, seedLongTarget, seedPanelContent, seedPlanning } from './helpers/hub-fixtures';
+
+async function hubBars(page: Page) {
+  return page.evaluate(() => {
+    const header = document.querySelector<HTMLElement>('.hub-screen > div')?.getBoundingClientRect();
+    const footer = document.querySelector<HTMLElement>('.hub-screen > footer')?.getBoundingClientRect();
+    return {
+      header: header && { top: header.top, left: header.left, right: header.right, bottom: header.bottom },
+      footer: footer && { top: footer.top, left: footer.left, right: footer.right, bottom: footer.bottom },
+    };
+  });
+}
+
+async function hittablePoint(locator: Locator) {
+  return locator.evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    for (const yRatio of [0.15, 0.5, 0.85]) {
+      for (const xRatio of [0.15, 0.5, 0.85]) {
+        const x = rect.left + rect.width * xRatio;
+        const y = rect.top + rect.height * yRatio;
+        if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue;
+        const hit = document.elementFromPoint(x, y);
+        if (hit && (hit === element || element.contains(hit))) return { x, y };
+      }
+    }
+    return null;
+  });
+}
+
+/** Wheels the center column until the given element is actually hit-testable, then returns its click point. */
+async function wheelCenterUntilHittable(page: Page, locator: Locator) {
+  const plane = page.locator('.clock-plane');
+  const box = await plane.boundingBox();
+  if (!box) throw new Error('Expected the Hub center plane to render');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const point = await hittablePoint(locator);
+    if (point) return point;
+    await page.mouse.wheel(0, 400);
+  }
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const point = await hittablePoint(locator);
+    if (point) return point;
+    await page.mouse.wheel(0, -400);
+  }
+  return hittablePoint(locator);
+}
+
+async function scrollListToEnd(page: Page, list: Locator) {
+  const box = await list.boundingBox();
+  expect(box, 'scrollable list has a rendered rectangle').not.toBeNull();
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + Math.min(box!.height / 2, box!.height - 8));
+  let metrics = await list.evaluate(element => ({ scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight }));
+  for (let attempt = 0; attempt < 24; attempt++) {
+    if (metrics.scrollHeight - metrics.clientHeight - metrics.scrollTop <= 1) break;
+    await page.mouse.wheel(0, 1200);
+    metrics = await list.evaluate(element => ({ scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight }));
+  }
+  return metrics;
+}
 
 async function sampleDockDuringToggle(page: import('@playwright/test').Page) {
   return page.evaluate(async () => {
@@ -29,7 +88,7 @@ function expectDockStable(samples: Awaited<ReturnType<typeof sampleDockDuringTog
   }
 }
 
-for (const viewport of fullscreenViewports) {
+for (const viewport of hubViewports) {
   test(`hub frame contains document and required controls at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.goto('/');
@@ -132,7 +191,7 @@ for (const viewport of fullscreenViewports) {
   });
 }
 
-for (const viewport of fullscreenViewports) {
+for (const viewport of hubViewports) {
   test(`expanded milestone owns a continuous linked-goal scroll region at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.goto('/');
@@ -150,6 +209,8 @@ for (const viewport of fullscreenViewports) {
     const parentList = drawer.locator('[role="tabpanel"]');
     await linkedGoals.scrollIntoViewIfNeeded();
     const parentBefore = await parentList.evaluate(element => element.scrollTop);
+    const headerBefore = await milestone.locator('[data-milestone-header]').boundingBox();
+    const linkBefore = await milestone.locator('[data-link-goal]').boundingBox();
     const linkedBox = await linkedGoals.boundingBox();
     expect(linkedBox).not.toBeNull();
     const linkedBefore = await linkedGoals.evaluate(element => ({ scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight, overflowY: getComputedStyle(element).overflowY, rect: element.getBoundingClientRect().toJSON() }));
@@ -164,12 +225,33 @@ for (const viewport of fullscreenViewports) {
     await expect.poll(() => linkedGoals.evaluate(element => element.scrollTop), { timeout: 1000, message: JSON.stringify({ linkedBefore, linkedBox, wheelTarget }) }).toBeGreaterThan(0);
     const linkedTop = await linkedGoals.evaluate(element => element.scrollTop);
     expect(await parentList.evaluate(element => element.scrollTop)).toBe(parentBefore);
+    const headerAfterWheel = await milestone.locator('[data-milestone-header]').boundingBox();
+    const linkAfterWheel = await milestone.locator('[data-link-goal]').boundingBox();
+    expect(Math.abs(headerAfterWheel!.y - headerBefore!.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(linkAfterWheel!.y - linkBefore!.y)).toBeLessThanOrEqual(1);
     for (let attempt = 0; attempt < 20; attempt++) {
       await page.mouse.wheel(0, 1200);
       const atBottom = await linkedGoals.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop <= 1);
       if (atBottom) break;
     }
-    await expect(linkedGoals.locator('[data-goal-id="browser-linked-goal-19"]')).toBeInViewport();
+    const linkedMetrics = await linkedGoals.evaluate(element => ({ scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight }));
+    expect(linkedMetrics.scrollHeight - linkedMetrics.clientHeight - linkedMetrics.scrollTop).toBeLessThanOrEqual(1);
+    const lastLinkedPoint = await hittablePoint(linkedGoals.locator('[data-goal-id="browser-linked-goal-19"] [role="button"]'));
+    expect(lastLinkedPoint, JSON.stringify(linkedMetrics)).not.toBeNull();
+    let linkPoint = await hittablePoint(milestone.locator('[data-link-goal]'));
+    for (let attempt = 0; attempt < 20 && !linkPoint; attempt++) {
+      await page.mouse.wheel(0, 600);
+      linkPoint = await hittablePoint(milestone.locator('[data-link-goal]'));
+    }
+    expect(linkPoint, 'the link action stays reachable outside the linked-goal scroll region').not.toBeNull();
+    await page.mouse.click(linkPoint!.x, linkPoint!.y);
+    const linkForm = page.locator('#goal-title-input');
+    await expect(linkForm).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(linkForm).toHaveCount(0);
+    const linkedGeometry = await frameGeometry(page);
+    expect(linkedGeometry.document.scrollHeight - linkedGeometry.document.clientHeight).toBeLessThanOrEqual(1);
+    expect(linkedGeometry.document.scrollY).toBeLessThanOrEqual(1);
   });
 
   for (const panel of ['stats', 'history', 'setup'] as const) {
@@ -219,7 +301,115 @@ for (const viewport of fullscreenViewports) {
   }
 }
 
-for (const viewport of fullscreenViewports) {
+for (const viewport of compactDesktopViewports) {
+  test(`dense planning lists and hub bars stay reachable at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    await expect(page.locator('.hub-screen')).toBeVisible();
+    await seedPlanning(page, { goals: 60, milestones: 12, linkedGoals: 20 });
+    await page.getByRole('button', { name: /METAS & MARCOS/ }).click();
+    await page.waitForTimeout(600);
+
+    const drawer = page.getByRole('region', { name: 'Planejamento' });
+    const drawerPlane = page.locator('aside[aria-label="Painel de Metas e Marcos"]');
+    const stageFrame = await frameGeometry(page);
+    expect(stageFrame.stage, 'the hub stage owns the space between both bars').not.toBeNull();
+    expect(stageFrame.stage!.top).toBeGreaterThanOrEqual(stageFrame.header!.bottom - 1);
+    expect(stageFrame.stage!.bottom).toBeLessThanOrEqual(stageFrame.footer!.top + 1);
+    const planeBox = await drawerPlane.boundingBox();
+    expect(planeBox, 'the planning plane renders').not.toBeNull();
+    const planeTop = planeBox!.y;
+    const planeBottom = planeBox!.y + planeBox!.height;
+    expect(planeTop).toBeGreaterThanOrEqual(stageFrame.stage!.top - 1);
+    expect(planeBottom).toBeLessThanOrEqual(stageFrame.stage!.bottom + 1);
+
+    const goalControls = [drawer.locator('header'), drawer.locator('[data-create]'), drawer.locator('[role="tablist"]'), drawer.locator('[role="group"][aria-label="Filtrar metas"]'), drawer.locator('[aria-label="Alocação de energia"]')];
+    const goalControlRects = [];
+    for (const control of goalControls) {
+      await expect(control).toBeVisible();
+      const box = await control.boundingBox();
+      expect(box, 'fixed planning controls render').not.toBeNull();
+      expect(box!.y).toBeGreaterThanOrEqual(planeTop - 1);
+      expect(box!.y + box!.height).toBeLessThanOrEqual(planeBottom + 1);
+      goalControlRects.push(box!);
+    }
+    const barsBefore = await hubBars(page);
+    const planningList = drawer.locator('[role="tabpanel"]');
+    const listBefore = await planningList.evaluate(element => ({ scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight }));
+    expect(listBefore.scrollHeight).toBeGreaterThan(listBefore.clientHeight);
+
+    await scrollListToEnd(page, planningList);
+    const lastGoalSelection = drawer.locator('[data-goal-id="browser-goal-59"] [role="button"]');
+    const goalPoint = await hittablePoint(lastGoalSelection);
+    expect(goalPoint, 'last goal card is reachable after the user scrolls the list').not.toBeNull();
+    await page.mouse.click(goalPoint!.x, goalPoint!.y);
+    await expect(lastGoalSelection).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('region', { name: 'Compromisso alvo' })).toBeVisible();
+
+    for (let index = 0; index < goalControls.length; index++) {
+      const after = await goalControls[index].boundingBox();
+      expect(after).not.toBeNull();
+      expect(Math.abs(after!.x - goalControlRects[index].x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(after!.y - goalControlRects[index].y)).toBeLessThanOrEqual(1);
+    }
+    const afterGoalBars = await hubBars(page);
+    for (const edge of ['top', 'left', 'right', 'bottom'] as const) {
+      expect(Math.abs(afterGoalBars.header![edge] - barsBefore.header![edge])).toBeLessThanOrEqual(1);
+      expect(Math.abs(afterGoalBars.footer![edge] - barsBefore.footer![edge])).toBeLessThanOrEqual(1);
+    }
+
+    await drawer.locator('[data-goal-filter="FIXED"]').click();
+    await expect(drawer.locator('[data-goal-filter="FIXED"]')).toHaveAttribute('aria-pressed', 'true');
+    await drawer.locator('[data-goal-filter="ALL"]').click();
+
+    await drawer.getByRole('tab', { name: /MARCOS/ }).click();
+    const milestoneControls = [drawer.locator('header'), drawer.locator('[data-create]'), drawer.locator('[role="tablist"]'), drawer.locator('[role="group"][aria-label="Filtrar marcos"]'), drawer.locator('[aria-label="Alocação de energia"]')];
+    const milestoneControlRects = [];
+    for (const control of milestoneControls) {
+      await expect(control).toBeVisible();
+      const box = await control.boundingBox();
+      expect(box, 'fixed milestone controls render').not.toBeNull();
+      expect(box!.y).toBeGreaterThanOrEqual(planeTop - 1);
+      expect(box!.y + box!.height).toBeLessThanOrEqual(planeBottom + 1);
+      milestoneControlRects.push(box!);
+    }
+    const milestoneListBefore = await planningList.evaluate(element => ({ scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight }));
+    expect(milestoneListBefore.scrollHeight).toBeGreaterThan(milestoneListBefore.clientHeight);
+
+    await scrollListToEnd(page, planningList);
+    const lastMilestone = drawer.locator('[data-milestone-id="browser-milestone-11"]');
+    const milestonePoint = await hittablePoint(lastMilestone.locator('[data-milestone-header]'));
+    expect(milestonePoint, 'last milestone card is reachable after the user scrolls the list').not.toBeNull();
+    await page.mouse.click(milestonePoint!.x, milestonePoint!.y);
+    await expect(lastMilestone.locator('button[aria-expanded]')).toHaveAttribute('aria-expanded', 'true');
+
+    for (let index = 0; index < milestoneControls.length; index++) {
+      const after = await milestoneControls[index].boundingBox();
+      expect(after).not.toBeNull();
+      expect(Math.abs(after!.x - milestoneControlRects[index].x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(after!.y - milestoneControlRects[index].y)).toBeLessThanOrEqual(1);
+    }
+
+    const mute = page.locator('button[title="Ativar som"], button[title="Silenciar som"]');
+    const mutedBefore = await mute.getAttribute('aria-pressed');
+    await mute.click();
+    await expect(mute).toHaveAttribute('aria-pressed', mutedBefore === 'true' ? 'false' : 'true');
+
+    const finalFrame = await frameGeometry(page);
+    expect(finalFrame.document.scrollX).toBeLessThanOrEqual(1);
+    expect(finalFrame.document.scrollY).toBeLessThanOrEqual(1);
+    expect(finalFrame.document.scrollHeight - finalFrame.document.clientHeight).toBeLessThanOrEqual(1);
+    expect(finalFrame.stage!.top).toBeGreaterThanOrEqual(finalFrame.header!.bottom - 1);
+    expect(finalFrame.stage!.bottom).toBeLessThanOrEqual(finalFrame.footer!.top + 1);
+    const finalBars = await hubBars(page);
+    for (const edge of ['top', 'left', 'right', 'bottom'] as const) {
+      expect(Math.abs(finalBars.header![edge] - barsBefore.header![edge])).toBeLessThanOrEqual(1);
+      expect(Math.abs(finalBars.footer![edge] - barsBefore.footer![edge])).toBeLessThanOrEqual(1);
+    }
+  });
+}
+
+for (const viewport of hubViewports) {
   test(`keyboard ownership, reduced motion, and session continuity at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -294,5 +484,190 @@ for (const viewport of fullscreenViewports) {
     }));
     expect(styles.bodyOverflow).toBe('visible');
     expect(styles.documentScrollHeight).toBeGreaterThan(styles.documentClientHeight);
+  });
+}
+
+for (const viewport of compactDesktopViewports) {
+  test(`long target summary and unlink action stay reachable at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    await expect(page.locator('.hub-screen')).toBeVisible();
+    await seedLongTarget(page, { goals: 24 });
+    await page.getByRole('button', { name: /METAS & MARCOS/ }).click();
+
+    const drawer = page.getByRole('region', { name: 'Planejamento' });
+    const goalCard = drawer.locator('[data-goal-id="browser-long-goal"]');
+    await goalCard.scrollIntoViewIfNeeded();
+    await goalCard.locator('[role="button"]').click();
+    const summary = page.getByRole('region', { name: 'Compromisso alvo' });
+    await expect(summary).toBeVisible();
+    await expect(page.getByTestId('timer-display')).toBeInViewport();
+    await expect(page.getByRole('button', { name: /OCULTAR METAS & MARCOS/ })).toBeInViewport();
+
+    const planningList = drawer.locator('[role="tabpanel"]');
+    const listTopBefore = await planningList.evaluate(element => element.scrollTop);
+    const initialCenter = await centerScrollMetrics(page);
+    expect(initialCenter.scrollTop, 'overflow starts aligned with the top of the center content').toBeLessThanOrEqual(1);
+
+    const goalHeading = summary.getByRole('heading', { name: longTargetCopy.goalTitle });
+    expect(await wheelCenterUntilHittable(page, goalHeading), 'long target title is reachable').not.toBeNull();
+    const categoryLine = summary.getByText(/TEMPO RESTANTE FIXO/);
+    expect(await wheelCenterUntilHittable(page, categoryLine), 'fixed duration detail is reachable').not.toBeNull();
+    const milestoneTitle = summary.getByText(longTargetCopy.milestoneTitle, { exact: true });
+    expect(await wheelCenterUntilHittable(page, milestoneTitle), 'linked milestone detail is reachable').not.toBeNull();
+    const milestoneProgress = summary.getByText(/metas concluídas/);
+    expect(await wheelCenterUntilHittable(page, milestoneProgress), 'linked milestone progress is reachable').not.toBeNull();
+
+    await scrollCenterToEdge(page, 'end');
+    const unlink = summary.getByRole('button', { name: 'Desvincular Meta' });
+    await expect(unlink).toBeInViewport({ ratio: 1 });
+    const unlinkPoint = await hittablePoint(unlink);
+    expect(unlinkPoint, 'unlink action is hit-testable after the user scrolls the center').not.toBeNull();
+    await page.mouse.click(unlinkPoint!.x, unlinkPoint!.y);
+    await expect(summary).toHaveCount(0);
+    expect(await planningList.evaluate(element => element.scrollTop)).toBe(listTopBefore);
+    let geometry = await frameGeometry(page);
+    expect(geometry.document.scrollHeight - geometry.document.clientHeight).toBeLessThanOrEqual(1);
+    expect(geometry.document.scrollY).toBeLessThanOrEqual(1);
+
+    await goalCard.scrollIntoViewIfNeeded();
+    await goalCard.locator('[role="button"]').click();
+    await expect(summary).toBeVisible();
+    const centerBeforeDrawerWheel = await centerScrollMetrics(page);
+    const drawerListBox = await planningList.boundingBox();
+    expect(drawerListBox).not.toBeNull();
+    await page.mouse.move(drawerListBox!.x + drawerListBox!.width / 2, drawerListBox!.y + drawerListBox!.height / 2);
+    await page.mouse.wheel(0, 600);
+    expect((await centerScrollMetrics(page)).scrollTop, 'scrolling the drawer leaves the center position stable').toBe(centerBeforeDrawerWheel.scrollTop);
+    await page.getByRole('button', { name: /OCULTAR METAS & MARCOS/ }).click();
+    await expect(page.locator('aside[aria-label="Painel de Metas e Marcos"]')).toHaveAttribute('aria-hidden', 'true');
+    await expect(page.getByRole('button', { name: /METAS & MARCOS/ })).toBeInViewport();
+
+    await scrollCenterToEdge(page, 'start');
+    await expect(page.getByTestId('timer-display')).toBeInViewport();
+    await expect(page.getByRole('button', { name: /METAS & MARCOS/ })).toBeInViewport();
+    expect(await wheelCenterUntilHittable(page, summary.getByRole('heading', { name: longTargetCopy.goalTitle })), 'long target title is reachable with the drawer closed').not.toBeNull();
+    await scrollCenterToEdge(page, 'end');
+    const closedUnlink = summary.getByRole('button', { name: 'Desvincular Meta' });
+    await expect(closedUnlink).toBeInViewport({ ratio: 1 });
+    const closedUnlinkPoint = await hittablePoint(closedUnlink);
+    expect(closedUnlinkPoint, 'unlink action is hit-testable with the drawer closed').not.toBeNull();
+
+    await closedUnlink.focus();
+    await expect(closedUnlink).toBeFocused();
+    await page.keyboard.press('Tab');
+    const focusedAfterTab = await page.evaluate(() => {
+      const element = document.activeElement;
+      if (!(element instanceof HTMLElement)) return null;
+      const rect = element.getBoundingClientRect();
+      return { top: rect.top, bottom: rect.bottom, label: element.getAttribute('aria-label') ?? element.textContent?.trim().slice(0, 40) ?? '' };
+    });
+    expect(focusedAfterTab).not.toBeNull();
+    expect(focusedAfterTab!.top).toBeGreaterThanOrEqual(-1);
+    expect(focusedAfterTab!.bottom).toBeLessThanOrEqual(viewport.height + 1);
+    geometry = await frameGeometry(page);
+    expect(geometry.document.scrollHeight - geometry.document.clientHeight).toBeLessThanOrEqual(1);
+    expect(geometry.document.scrollY).toBeLessThanOrEqual(1);
+
+    const finalUnlinkPoint = await hittablePoint(closedUnlink);
+    expect(finalUnlinkPoint).not.toBeNull();
+    await page.mouse.click(finalUnlinkPoint!.x, finalUnlinkPoint!.y);
+    await expect(summary).toHaveCount(0);
+  });
+}
+
+for (const viewport of compactDesktopViewports) {
+  test(`active session summary actions stay reachable at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    const longMission = 'Sessão de foco com uma missão longa para validar todos os controles do resumo central no Hub em viewport baixo';
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    await expect(page.locator('.hub-screen')).toBeVisible();
+    await seedPlanning(page, { goals: 30, milestones: 5, linkedGoals: 3 });
+
+    await page.getByRole('button', { name: 'CONFIGURAR BLOCO' }).click();
+    const missionInput = page.locator('input[id$="-focus-mission"]');
+    await missionInput.fill(longMission);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.getByRole('button', { name: /INICIAR FOCO/ }).click();
+    await expect(page.locator('.hub-screen')).toHaveCount(0);
+    const started = await inspectHubSession(page);
+    expect(started.activeSession?.mission).toBe(longMission);
+    expect(started.sessions).toHaveLength(1);
+
+    await returnToHub(page);
+    await expect(page.locator('.hub-screen')).toBeVisible();
+    const summary = page.getByRole('region', { name: 'Controles da sessão ativa' });
+    await expect(summary).toBeVisible();
+    await expect(page.getByTestId('timer-display')).toBeInViewport();
+    await expect(page.getByRole('button', { name: /METAS & MARCOS/ })).toBeInViewport();
+    expect(await wheelCenterUntilHittable(page, summary.getByRole('heading', { name: longMission })), 'long mission is reachable in the session summary').not.toBeNull();
+    expect(await wheelCenterUntilHittable(page, summary.getByText('FOCO ATIVO')), 'session status is reachable').not.toBeNull();
+    for (const name of ['PAUSA 5 MIN', 'PAUSA 10 MIN', 'PAUSA 20 MIN', 'PAUSA LIVRE', 'CONCLUIR BLOCO', 'INTERROMPER']) {
+      expect(await wheelCenterUntilHittable(page, summary.getByRole('button', { name })), `${name} is reachable`).not.toBeNull();
+    }
+    expect(await wheelCenterUntilHittable(page, page.getByRole('button', { name: 'CONFIGURAR BLOCO' })), 'block setup action is reachable').not.toBeNull();
+
+    const pausePoint = await wheelCenterUntilHittable(page, summary.getByRole('button', { name: 'PAUSA 5 MIN' }));
+    expect(pausePoint).not.toBeNull();
+    await page.mouse.click(pausePoint!.x, pausePoint!.y);
+    await expect(summary.getByText('EM PAUSA')).toBeVisible();
+    const paused = await inspectHubSession(page);
+    expect(paused.isPaused).toBe(true);
+    expect(paused.activeSession?.id).toBe(started.activeSession?.id);
+    expect(paused.sessions).toHaveLength(1);
+
+    const resumePoint = await wheelCenterUntilHittable(page, summary.getByRole('button', { name: 'RETOMAR' }));
+    expect(resumePoint).not.toBeNull();
+    await page.mouse.click(resumePoint!.x, resumePoint!.y);
+    await expect(summary.getByText('FOCO ATIVO')).toBeVisible();
+    const resumed = await inspectHubSession(page);
+    expect(resumed.isPaused).toBe(false);
+    expect(resumed.activeSession?.id).toBe(started.activeSession?.id);
+
+    const interruptPoint = await wheelCenterUntilHittable(page, summary.getByRole('button', { name: 'INTERROMPER' }));
+    expect(interruptPoint).not.toBeNull();
+    await page.mouse.click(interruptPoint!.x, interruptPoint!.y);
+    const dialogHeading = page.getByRole('heading', { name: 'INTERROMPER BLOCO' });
+    await expect(dialogHeading).toBeVisible();
+    await page.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(dialogHeading).toHaveCount(0);
+    const afterCancel = await inspectHubSession(page);
+    expect(afterCancel.activeSession?.id).toBe(started.activeSession?.id);
+    expect(afterCancel.isPaused).toBe(false);
+    expect(afterCancel.sessions).toHaveLength(1);
+
+    await page.getByRole('button', { name: /METAS & MARCOS/ }).click();
+    const drawer = page.getByRole('region', { name: 'Planejamento' });
+    const planningList = drawer.locator('[role="tabpanel"]');
+    const drawerMetrics = await planningList.evaluate(element => ({ scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight }));
+    await scrollCenterToEdge(page, 'start');
+    await expect(page.getByTestId('timer-display')).toBeInViewport();
+    await expect(page.getByRole('button', { name: /OCULTAR METAS & MARCOS/ })).toBeInViewport();
+    expect(await wheelCenterUntilHittable(page, summary.getByRole('heading', { name: longMission })), 'mission stays reachable with the drawer open').not.toBeNull();
+    expect(await wheelCenterUntilHittable(page, summary.getByRole('button', { name: 'INTERROMPER' })), 'interrupt stays reachable with the drawer open').not.toBeNull();
+    expect(await wheelCenterUntilHittable(page, page.getByRole('button', { name: 'CONFIGURAR BLOCO' })), 'block setup stays reachable with the drawer open').not.toBeNull();
+    expect(await planningList.evaluate(element => element.scrollTop), 'exploring the center leaves the planning list scroll untouched').toBe(drawerMetrics.scrollTop);
+
+    const finish = summary.getByRole('button', { name: 'CONCLUIR BLOCO' });
+    expect(await wheelCenterUntilHittable(page, finish)).not.toBeNull();
+    await finish.focus();
+    await expect(finish).toBeFocused();
+    await page.keyboard.press('Tab');
+    const focusedAfterTab = await page.evaluate(() => {
+      const element = document.activeElement;
+      if (!(element instanceof HTMLElement)) return null;
+      const rect = element.getBoundingClientRect();
+      return { top: rect.top, bottom: rect.bottom, label: element.getAttribute('aria-label') ?? element.textContent?.trim().slice(0, 40) ?? '' };
+    });
+    expect(focusedAfterTab).not.toBeNull();
+    expect(focusedAfterTab!.top).toBeGreaterThanOrEqual(-1);
+    expect(focusedAfterTab!.bottom).toBeLessThanOrEqual(viewport.height + 1);
+    expect(await planningList.evaluate(element => element.scrollTop)).toBe(drawerMetrics.scrollTop);
+    const geometry = await frameGeometry(page);
+    expect(geometry.document.scrollHeight - geometry.document.clientHeight).toBeLessThanOrEqual(1);
+    expect(geometry.document.scrollX).toBeLessThanOrEqual(1);
+    expect(geometry.document.scrollY).toBeLessThanOrEqual(1);
+    expect((await inspectHubSession(page)).activeSession?.id).toBe(started.activeSession?.id);
   });
 }

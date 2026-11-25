@@ -42,13 +42,13 @@ A correção é de apresentação. Preservar props, snippets, callbacks e semân
 
 ### U1. Conter a lista de planejamento (R1, R2)
 
-- [ ] **Vermelho.** Em `e2e/hub-layout.spec.ts`, cobrir 1366×768 e 1366×697 com metas e marcos suficientes para transbordar. Com o centro denso e o drawer aberto, usar roda sobre a lista e verificar alcance e interação no último card de cada aba. Em um marco expandido, verificar a rolagem independente da lista vinculada, a última meta e o botão de vínculo. Medir a posição e testar o clique nas barras do Hub e nos controles fixos do drawer antes e depois da rolagem, com documento em zero.
-- [ ] **Verde.** Encadear o limite de altura do stage, da coluna e do drawer até o `tabpanel`, com mínimo flex/grid de zero onde necessário. Manter a rolagem nativa nessas listas, repetir o cenário de Playwright e rodar `pnpm check`.
+- [x] **Vermelho.** Em `e2e/hub-layout.spec.ts`, cobrir 1366×768 e 1366×697 com metas e marcos suficientes para transbordar. Com o centro denso e o drawer aberto, usar roda sobre a lista e verificar alcance e interação no último card de cada aba. Em um marco expandido, verificar a rolagem independente da lista vinculada, a última meta e o botão de vínculo. Medir a posição e testar o clique nas barras do Hub e nos controles fixos do drawer antes e depois da rolagem, com documento em zero.
+- [x] **Verde.** Encadear o limite de altura do stage, da coluna e do drawer até o `tabpanel`, com mínimo flex/grid de zero onde necessário. Manter a rolagem nativa nessas listas, repetir o cenário de Playwright e rodar `pnpm check`.
 
 ### U2. Dar acesso ao resumo central (R1, R3)
 
-- [ ] **Vermelho.** Nos dois viewports, selecionar uma meta vinculada a um marco com título longo. Verificar que detalhes e ações são alcançáveis e que Desvincular Meta funciona. Em outro cenário, configurar uma missão longa, iniciar foco e voltar ao Hub. Exercitar a pausa/retomada no Hub e a abertura/cancelamento da confirmação de interrupção. Verificar o alcance das demais ações e a identidade da sessão. Cobrir drawer aberto e fechado, navegação por Tab e estabilidade da lista e do documento ao explorar o centro.
-- [ ] **Verde.** Compactar os espaçamentos do centro no desktop baixo para que o conteúdo usual caiba. Se o texto longo exceder a altura útil, garantir alcance com rolagem nativa restrita à coluna central do Hub e alinhamento inicial em overflow. Manter o centro estável durante a rolagem do drawer, repetir os cenários de Playwright e rodar `pnpm check`.
+- [x] **Vermelho.** Nos dois viewports, selecionar uma meta vinculada a um marco com título longo. Verificar que detalhes e ações são alcançáveis e que Desvincular Meta funciona. Em outro cenário, configurar uma missão longa, iniciar foco e voltar ao Hub. Exercitar a pausa/retomada no Hub e a abertura/cancelamento da confirmação de interrupção. Verificar o alcance das demais ações e a identidade da sessão. Cobrir drawer aberto e fechado, navegação por Tab e estabilidade da lista e do documento ao explorar o centro.
+- [x] **Verde.** Compactar os espaçamentos do centro no desktop baixo para que o conteúdo usual caiba. Se o texto longo exceder a altura útil, garantir alcance com rolagem nativa restrita à coluna central do Hub e alinhamento inicial em overflow. Manter o centro estável durante a rolagem do drawer, repetir os cenários de Playwright e rodar `pnpm check`.
 
 ## Verification Contract
 
@@ -57,5 +57,5 @@ A correção é de apresentação. Preservar props, snippets, callbacks e semân
 
 ## Definition of Done
 
-- [ ] Executar `pnpm test:e2e`, `pnpm test`, `pnpm check` e `pnpm build`. A suíte preserva os alvos de 1336×768 e 1920×1080 e confirma os novos alvos; a geometria é validada em Chromium.
+- [x] Executar `pnpm test:e2e`, `pnpm test`, `pnpm check` e `pnpm build`. A suíte preserva os alvos de 1336×768 e 1920×1080 e confirma os novos alvos; a geometria é validada em Chromium.
 - [ ] Atualizar a especificação do Hub e a descrição na arquitetura com o resultado verificado. Registrar decisão técnica nova em ADR separado se houver e remover este plano temporário ao concluir.

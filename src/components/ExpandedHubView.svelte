@@ -343,7 +343,7 @@
       onFinish={finishFocus}
       onInterrupt={interruptFocus}
     />
-    <button type="button" class="btn-press mt-3 rounded-md px-3 py-2 text-on-surface-variant font-label-md text-label-md hover:bg-surface-container" onclick={() => panel = 'setup'}>CONFIGURAR BLOCO</button>
+    <button type="button" class="hub-config-button btn-press rounded-md px-3 py-2 text-on-surface-variant font-label-md text-label-md hover:bg-surface-container" onclick={() => panel = 'setup'}>CONFIGURAR BLOCO</button>
   </SplitPlaneLayout>
 
   <BottomBar
@@ -421,7 +421,15 @@
 </div>
 
 <style>
+  .hub-config-button { margin-top: 0.75rem; }
+
   @media (min-width: 768px) and (max-height: 850px) {
     .hub-screen { padding: 1rem; }
+    .hub-config-button { margin-top: 0.5rem; }
+  }
+
+  @media (min-width: 768px) and (max-height: 760px) {
+    .hub-screen { padding: 0.75rem 1rem; }
+    .hub-config-button { margin-top: 0.35rem; padding-block: 0.375rem; }
   }
 </style>

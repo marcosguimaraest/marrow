@@ -25,7 +25,7 @@
 </script>
 
 {#if activeSession}
-  <section aria-label="Controles da sessão ativa" class="mt-4 flex w-full max-w-xl flex-col gap-3 rounded-marrow bg-surface-bright p-4 stamp-border shadow-brutal-sm">
+  <section aria-label="Controles da sessão ativa" class="summary-card mt-4 flex w-full max-w-xl flex-col gap-3 rounded-marrow bg-surface-bright p-4 stamp-border shadow-brutal-sm">
     <div class="flex flex-wrap items-center justify-between gap-2 font-label-md text-label-md text-forest-dark"><span>{isPaused ? 'EM PAUSA' : 'FOCO ATIVO'}</span><span>{categoryName}</span></div>
     <h2 class="break-words [overflow-wrap:anywhere] font-headline-sm text-headline-sm">{activeSession.mission}</h2>
     {#if isPaused}<p class="font-body-sm text-body-sm text-on-surface-variant">{pauseMode === 'defined' ? 'Pausa restante' : 'Tempo em pausa'}: {formatDurationMinutesSeconds(pauseMode === 'defined' ? pauseRemainingSec : pauseElapsedSec)}</p>{/if}
@@ -41,7 +41,7 @@
     </div>
   </section>
 {:else if target}
-  <section aria-label="Compromisso alvo" class="mt-4 flex w-full max-w-xl flex-col gap-3 rounded-marrow bg-surface-bright p-4 text-left stamp-border shadow-brutal-sm">
+  <section aria-label="Compromisso alvo" class="summary-card mt-4 flex w-full max-w-xl flex-col gap-3 rounded-marrow bg-surface-bright p-4 text-left stamp-border shadow-brutal-sm">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <span class="rounded-full bg-terracotta px-2 py-1 text-surface-bright font-label-sm text-label-sm">ALVO</span>
       <button type="button" class="rounded-md px-2 py-1 font-label-md text-label-md hover:bg-surface-container" onclick={() => onUnlink?.()}>Desvincular Meta</button>
@@ -62,5 +62,10 @@
 <style>
   @media (min-width: 768px) and (max-height: 850px) {
     .free-focus-message { margin-top: 0.5rem; }
+    .summary-card { margin-top: 0.5rem; gap: 0.5rem; padding: 0.75rem; }
+  }
+
+  @media (min-width: 768px) and (max-height: 760px) {
+    .summary-card { margin-top: 0.35rem; padding: 0.6rem; }
   }
 </style>

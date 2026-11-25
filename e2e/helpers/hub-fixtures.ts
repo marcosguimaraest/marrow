@@ -5,6 +5,57 @@ export const fullscreenViewports = [
   { width: 1920, height: 1080 },
 ] as const;
 
+/** Common desktop window sizes where the usable CSS viewport is shorter than the fullscreen targets. */
+export const compactDesktopViewports = [
+  { width: 1366, height: 768 },
+  { width: 1366, height: 697 },
+] as const;
+
+export const hubViewports = [...fullscreenViewports, ...compactDesktopViewports] as const;
+
+export const longTargetCopy = {
+  goalTitle: 'Meta vinculada com título longo para validar o resumo central em viewport baixo sem rolagem de página',
+  milestoneTitle: 'Marco de longo prazo com um título suficientemente extenso para ocupar várias linhas no resumo central do Hub',
+  goalDescription: 'Descrição densa da meta vinculada. '.repeat(8),
+} as const;
+
+export async function seedLongTarget(page: Page, options: { goals?: number } = {}) {
+  const count = { goals: 0, ...options };
+  await page.evaluate(async ({ goals, copy }) => {
+    const urls = [...new Set(performance.getEntriesByType('resource')
+      .map(entry => entry.name)
+      .filter(name => new URL(name).pathname === '/src/stores/index.ts'))];
+    if (urls.length !== 1) throw new Error(`Expected exactly one loaded store module URL; found ${urls.length}`);
+    const stores = await import(urls[0]);
+    await stores.categoryStore.init();
+    const category = (await stores.categoryRepository.findAll())[0];
+    if (!category) throw new Error('Hub fixture needs an initialized category');
+
+    await stores.milestoneRepository.create({ id: 'browser-long-milestone', title: copy.milestoneTitle, categoryId: category.id });
+    await stores.goalRepository.createGoal({
+      id: 'browser-long-goal',
+      title: copy.goalTitle,
+      description: copy.goalDescription,
+      categoryId: category.id,
+      type: 'CYCLE',
+      targetDurationSec: 5400,
+      milestoneId: 'browser-long-milestone',
+    });
+    for (let index = 0; index < goals; index++) {
+      await stores.goalRepository.createGoal({
+        id: `browser-long-noise-${index}`,
+        title: `Meta de contexto ${index}`,
+        description: 'Conteúdo de contexto para manter a lista densa.',
+        categoryId: category.id,
+        type: 'DAILY',
+        targetDurationSec: 1800,
+      });
+    }
+    await stores.goalStore.refresh();
+    await stores.milestoneStore.refresh();
+  }, { ...count, copy: longTargetCopy });
+}
+
 export async function inspectHubSession(page: Page) {
   return page.evaluate(async () => {
     const urls = [...new Set(performance.getEntriesByType('resource')
@@ -193,6 +244,31 @@ export async function restoreFormSave(page: Page, storeName: 'goalStore' | 'mile
     const original = global.__marrowFormSaves?.[`${storeName}.${methodName}`]?.original;
     if (original) stores[storeName][methodName] = original;
   }, { storeName, methodName });
+}
+
+export async function centerScrollMetrics(page: Page) {
+  return page.locator('.clock-plane').evaluate(element => ({
+    scrollTop: element.scrollTop,
+    scrollHeight: element.scrollHeight,
+    clientHeight: element.clientHeight,
+    overflowY: getComputedStyle(element).overflowY,
+    top: element.getBoundingClientRect().top,
+    bottom: element.getBoundingClientRect().bottom,
+  }));
+}
+
+/** Wheels the Hub center to an edge with native scrolling only; the page itself receives no wheel input. */
+export async function scrollCenterToEdge(page: Page, edge: 'start' | 'end') {
+  const plane = page.locator('.clock-plane');
+  const box = await plane.boundingBox();
+  if (!box) throw new Error('Expected the Hub center plane to render');
+  await page.mouse.move(box.x + box.width / 2, box.y + Math.min(box.height / 2, box.height - 8));
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const metrics = await centerScrollMetrics(page);
+    if (edge === 'start' ? metrics.scrollTop <= 1 : metrics.scrollHeight - metrics.clientHeight - metrics.scrollTop <= 1) break;
+    await page.mouse.wheel(0, edge === 'start' ? -1200 : 1200);
+  }
+  return centerScrollMetrics(page);
 }
 
 export async function frameGeometry(page: Page) {
