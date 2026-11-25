@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { sessionStore, dailyStatsStore, windowStore, categoryStore, goalStore, milestoneStore, audioService } from '../stores';
   import { formatDurationMinutesSeconds } from '../domain/daily-stats';
-  import { calculateGoalRemainingMin, type Goal } from '../domain/goal';
+  import { calculateGoalRemainingMin, type Goal, type GoalWithProgress } from '../domain/goal';
   import type { Category } from '../domain/category';
   import type { Milestone, MilestoneStatus } from '../domain/milestone';
   import type { LifeTerritory } from '../domain/session';
@@ -38,6 +38,7 @@
   let pending = false;
   let initialized = false;
   let errorMessage = '';
+  let selectedTarget: GoalWithProgress | null = null;
   let previousGoalId: string | null = null;
   let dialogTrigger: HTMLElement | null = null;
   let dialogFallback: HTMLElement | null = null;
@@ -59,7 +60,19 @@
   } | null = null;
 
   $: activeSession = $sessionStore.activeSession;
-  $: selectedTarget = $goalStore.goalsWithProgress.find(item => item.goal.id === $goalStore.selectedGoalId) ?? null;
+  $: {
+    const { goalsWithProgress, selectedGoalId, loading: goalsLoading } = $goalStore;
+    const candidate = goalsWithProgress.find(({ goal }) => goal.id === selectedGoalId) ?? null;
+    const shouldClear = !!selectedGoalId && !loading && !goalsLoading
+      && (candidate?.progress.isCompleted || candidate?.goal.isActive === false || (initialized && !candidate));
+    const targetId = shouldClear ? null : selectedGoalId;
+    selectedTarget = targetId ? candidate : null;
+    if (targetId !== previousGoalId) {
+      if (!targetId) freeDurationMin = 45;
+      previousGoalId = targetId;
+    }
+    if (shouldClear) goalStore.selectGoal(null);
+  }
   $: linkedMilestone = $milestoneStore.milestonesWithProgress.find(item => item.milestone.id === selectedTarget?.goal.milestoneId) ?? null;
   $: durationMin = selectedTarget ? calculateGoalRemainingMin(selectedTarget.goal.targetDurationSec, selectedTarget.progress.accumulatedSec) : freeDurationMin;
   $: sessionCategoryId = selectedTarget?.goal.categoryId ?? $categoryStore.selectedCategoryId;
@@ -75,14 +88,6 @@
     .reduce((sum, { goal }) => sum + goal.targetDurationSec, 0);
   $: hasOpenDialog = !!(goalDialog || milestoneDialog || categoryDialog || confirmation || panel);
   $: hasModal = !!(goalDialog || milestoneDialog || categoryDialog || confirmation);
-
-  $: if ($goalStore.selectedGoalId !== previousGoalId) {
-    if (!$goalStore.selectedGoalId) freeDurationMin = 45;
-    previousGoalId = $goalStore.selectedGoalId;
-  }
-  $: if ($goalStore.selectedGoalId && !loading && !$goalStore.loading && (selectedTarget?.progress.isCompleted || selectedTarget?.goal.isActive === false || (initialized && !selectedTarget))) {
-    goalStore.selectGoal(null);
-  }
 
   onMount(() => { void initialize(); });
 

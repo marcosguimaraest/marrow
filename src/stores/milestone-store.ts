@@ -75,6 +75,7 @@ export function createMilestoneStore(
   async function updateMilestone(id: string, params: UpdateMilestoneParams): Promise<Milestone> {
     const updated = await repository.update(id, params);
     await refresh();
+    if (params.status !== undefined) await onMilestoneStatusChanged?.();
     return updated;
   }
 

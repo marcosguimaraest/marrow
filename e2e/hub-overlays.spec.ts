@@ -121,6 +121,31 @@ async function restoreSave(page: Page, target: 'goal' | 'milestone' | 'category'
   else await restoreFormSave(page, 'categoryStore', 'createCategory');
 }
 
+test('editing a milestone status refreshes its linked goal card and clears a completed target', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.hub-screen')).toBeVisible();
+  await seedFormEntities(page);
+  await page.getByRole('button', { name: '90 MIN', exact: true }).click();
+  const drawer = await openPlanning(page);
+  const goal = drawer.locator('[data-goal-id="browser-form-goal"]');
+  await goal.getByRole('button', { name: 'Selecionar meta: Meta vinculada editável' }).click();
+  await expect(goal.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0');
+  await expect(page.getByRole('button', { name: 'INICIAR FOCO (60 MIN)', exact: true })).toBeEnabled();
+
+  await drawer.getByRole('tab', { name: /MARCOS/ }).click();
+  await drawer.getByRole('button', { name: 'Abrir menu do marco: Marco editável' }).click();
+  await page.getByRole('menuitem', { name: 'EDITAR MARCO' }).click();
+  const form = page.getByRole('dialog', { name: 'EDITAR MARCO' });
+  await form.getByRole('button', { name: 'CONCLUÍDO', exact: true }).click();
+  await form.getByRole('button', { name: 'Salvar Alterações' }).click();
+  await expect(form).toHaveCount(0);
+
+  await drawer.getByRole('tab', { name: /METAS/ }).click();
+  await expect(goal.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
+  await expect(page.getByRole('button', { name: 'INICIAR FOCO', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '45 MIN', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});
+
 for (const viewport of fullscreenViewports) {
   test(`goal create/edit fields and two-column geometry at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
