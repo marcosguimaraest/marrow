@@ -1,8 +1,15 @@
 import { mount } from 'svelte';
 import App from './App.svelte';
 
-const app = mount(App, {
-  target: document.getElementById('app')!,
-});
+async function bootstrap() {
+  if (import.meta.env.MODE === 'bombadil') {
+    const { installBombadilHarness } = await import('./dev/bombadil-harness');
+    await installBombadilHarness();
+  }
 
-export default app;
+  return mount(App, {
+    target: document.getElementById('app')!,
+  });
+}
+
+export default bootstrap();

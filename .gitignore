@@ -5,6 +5,10 @@ node_modules/
 # Build artifacts
 dist/
 dist-ssr/
+dist-bombadil/
+
+# Bombadil exploratory traces and local runtime reports
+bombadil/traces/
 
 # Tauri / Rust artifacts
 src-tauri/target/

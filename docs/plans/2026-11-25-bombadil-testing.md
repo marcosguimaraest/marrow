@@ -80,8 +80,8 @@ No data schema change is proposed. Any test-only observation contract must remai
 
 ### Testable checklist
 
-- [ ] Verify Bombadil and Chromium launch in the selected local runtime, including WSL-to-app connectivity, and pin a compatible Bombadil version.
-- [ ] Establish isolated fixtures, bounded execution, trace capture, inspect/reproduce commands, and process cleanup. Demonstrate detection of an intentional violation.
+- [x] Verify Bombadil and Chromium launch in the selected local runtime, including WSL-to-app connectivity, and pin a compatible Bombadil version.
+- [x] Establish isolated fixtures, bounded execution, trace capture, inspect/reproduce commands, and process cleanup. Demonstrate detection of an intentional violation.
 - [ ] Implement session navigation and concurrency properties with targeted generated actions. Confirm detection using a controlled failing case before completing the assertions.
 - [ ] Implement pause/resume properties for both pause modes, including focus accounting and ticking tolerances.
 - [ ] Implement early completion, natural expiry, interruption cancellation/confirmation, and same-day resumption properties with observable transition coverage.

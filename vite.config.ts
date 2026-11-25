@@ -18,6 +18,9 @@ export default defineConfig(({ mode }) => ({
     exclude: ['e2e/**', 'node_modules/**', 'dist/**'],
   },
   clearScreen: false,
+  build: {
+    outDir: mode === 'bombadil' ? 'dist-bombadil' : 'dist',
+  },
   server: {
     port: 1420,
     strictPort: true,

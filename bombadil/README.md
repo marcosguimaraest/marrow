@@ -1,0 +1,134 @@
+# Bombadil harness
+
+Phase-1 exploratory testing support for Marrow. It runs the production bundle in
+Bombadil's headless Chromium inside WSL, seeds a deterministic browser-local
+fixture, publishes a frozen read-only observation snapshot to the specification,
+and stores an inspectable trace for every run.
+
+This directory is test tooling. It is not part of the desktop application.
+
+## Pinned runtime
+
+| Component | Version | Location in WSL |
+| --- | --- | --- |
+| Bombadil | `0.8.0` (Linux x86_64) | `~/.local/bin/bombadil` |
+| Chrome for Testing (`chrome-headless-shell`) | `158.0.8127.88` | `~/.local/chrome/chrome-headless-shell-linux64/` |
+| NSS/NSpr libraries | Ubuntu 24.04 packages | `~/.local/nss/usr/lib/x86_64-linux-gnu/` |
+
+The runner verifies these versions before every exploration and fails if they do
+not match. `--skip-version-check` bypasses the check for a deliberate upgrade.
+
+### User-local setup (no sudo)
+
+```bash
+# Bombadil
+mkdir -p ~/.local/bin
+curl -fsSL https://github.com/antithesishq/bombadil/releases/download/v0.8.0/bombadil-x86_64-linux \
+  -o ~/.local/bin/bombadil
+chmod +x ~/.local/bin/bombadil
+
+# Chrome for Testing
+mkdir -p ~/.local/chrome
+curl -fsSL https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/linux64/chrome-headless-shell-linux64.zip \
+  -o /tmp/chrome-headless-shell.zip
+python3 -m zipfile -e /tmp/chrome-headless-shell.zip ~/.local/chrome/
+chmod +x ~/.local/chrome/chrome-headless-shell-linux64/chrome-headless-shell
+
+# NSS/NSpr (extracted from Ubuntu packages, user-local)
+mkdir -p /tmp/nss-debs ~/.local/nss
+cd /tmp/nss-debs
+apt-get download libnss3 libnspr4
+for deb in *.deb; do dpkg-deb -x "$deb" ~/.local/nss; done
+```
+
+The Chrome binary needs `LD_LIBRARY_PATH=$HOME/.local/nss/usr/lib/x86_64-linux-gnu`
+when it is launched. The runner exports it automatically.
+
+## Runtime findings
+
+- WSL reaches the Windows Vite server at `http://172.18.144.1:1420/` (HTTP 200),
+  so cross-boundary connectivity itself works.
+- Bombadil's script instrumentation does **not** work for scripts fetched across
+  the WSL-to-Windows boundary. It logs
+  `failed to instrument requested script: failed getting response body` and the
+  application never executes (`dom_nodes: 45`, no clickable actions).
+- Serving the same Windows-built `dist-bombadil` from WSL loopback with
+  `python3 -m http.server` renders the application correctly and lets Bombadil
+  observe and act on it.
+- Therefore the runner serves `dist-bombadil` from WSL at
+  `http://127.0.0.1:<port>` and runs Bombadil against that loopback origin.
+
+## Commands
+
+```bash
+# Passing smoke exploration (30s, interrupted-session fixture)
+pnpm test:bombadil
+
+# Controlled failing case: must detect the intentional violation
+pnpm test:bombadil:violation
+
+# Custom run
+node bombadil/run.mjs --spec smoke --fixture interrupted-session --time-limit 10s
+node bombadil/run.mjs --spec harness --fixture empty --time-limit 10s
+node bombadil/run.mjs --spec smoke --fixture interrupted-session --width 1920 --height 1080
+
+# Inspect a saved trace and print the exact JSON/report commands
+node bombadil/run.mjs --inspect bombadil/traces/<run>.bin
+
+# Attempt a best-effort reproduction of a saved trace
+node bombadil/run.mjs --reproduce bombadil/traces/<run>.bin \
+  --spec intentional-violation --fixture interrupted-session
+```
+
+Every exploration builds `dist-bombadil` with `vite build --mode bombadil`
+unless `--skip-build` is passed. The runner writes the WSL shell script next to
+the trace (`.sh`) so the exact runtime invocation can be inspected.
+
+## Fixtures
+
+Fixtures are selected through the URL gate and seeded before the Svelte app
+mounts:
+
+- `empty`: default categories, no sessions.
+- `interrupted-session`: one deterministic same-day `INTERRUPTED` session with
+  `600s` accumulated focus, `1800s` planned, and `120s` paused. Seeding is
+  idempotent, so reloads cannot duplicate the record.
+
+The browser fallback repositories store the fixture in `localStorage`; the
+native SQLite database is never touched.
+
+## Observation contract
+
+The `bombadil` Vite mode dynamically imports `src/dev/bombadil-harness.ts` before
+mounting the app. When the URL contains `?bombadil=1`, the harness:
+
+1. seeds the requested fixture;
+2. refreshes the existing stores;
+3. installs `window.__MARROW_BOMBADIL__` with exactly `{ version, read }`;
+4. marks `<html data-bombadil-ready="1" data-bombadil-fixture="...">`.
+
+`read()` returns a deeply frozen, detached snapshot of sessions, categories,
+goals, milestones, selected ids, filters, daily stats, session state, and the
+current view. It has no mutators and never exposes live store objects.
+Production builds do not contain this module or the `__MARROW_BOMBADIL__` API.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Run passed, or the expected violation was detected |
+| `1` | Unexpected violation found |
+| `2` | `--expect-violation` was requested but no violation was found |
+| `3` | Setup/runtime failure (missing WSL binaries, trace, build, etc.) |
+
+Bombadil exits `0` even when a property is violated, so the runner decides the
+result from `bombadil trace <trace> --json`.
+
+## Scope and limitations
+
+- Results cover the browser fallback adapters. Native SQLite, Windows
+  notifications, and native window behavior require separate verification.
+- Bombadil reproduction is best-effort and may report divergence.
+- Traces are local and ignored by Git (`bombadil/traces/`). Attach the relevant
+  trace and the printed inspect/reproduce commands when reporting a failure.
+- CI adoption is intentionally out of scope for phase 1.

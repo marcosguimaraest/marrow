@@ -1,0 +1,175 @@
+import { get, type Readable } from 'svelte/store';
+import type { Category } from '../domain/category';
+import type { DailyStats } from '../domain/daily-stats';
+import type { GoalFilter, GoalStoreState } from '../stores/goal-store';
+import type { GoalWithProgress } from '../domain/goal';
+import type { MilestoneFilter, MilestoneStoreState } from '../stores/milestone-store';
+import type { MilestoneWithProgress } from '../domain/milestone';
+import type { Session } from '../domain/session';
+import type { CategoryStoreState } from '../stores/category-store';
+import type { SessionStoreState } from '../stores/session-store';
+import type { WindowViewMode } from '../stores/window-store';
+import {
+  categoryStore,
+  dailyStatsStore,
+  goalStore,
+  milestoneStore,
+  sessionStore,
+  windowStore,
+} from '../stores';
+
+export const BOMBADIL_OBSERVATION_VERSION = 1 as const;
+
+export interface BombadilObservationSnapshot {
+  readonly version: typeof BOMBADIL_OBSERVATION_VERSION;
+  readonly fixture: string | null;
+  readonly ready: true;
+  readonly view: WindowViewMode;
+  readonly session: Readonly<SessionStoreState>;
+  readonly sessions: readonly Session[];
+  readonly categories: readonly Category[];
+  readonly goals: readonly GoalWithProgress[];
+  readonly milestones: readonly MilestoneWithProgress[];
+  readonly selectedCategoryId: string;
+  readonly selectedGoalId: string | null;
+  readonly selectedMilestoneId: string | null;
+  readonly filters: {
+    readonly goals: GoalFilter;
+    readonly milestones: MilestoneFilter;
+  };
+  readonly stats: Readonly<DailyStats>;
+}
+
+export interface ObservationSources {
+  session: () => SessionStoreState;
+  view: () => WindowViewMode;
+  dailyStats: () => { todaySessions: Session[]; stats: DailyStats };
+  categories: () => CategoryStoreState;
+  goals: () => GoalStoreState;
+  milestones: () => MilestoneStoreState;
+}
+
+export interface BombadilObservationApi {
+  readonly version: typeof BOMBADIL_OBSERVATION_VERSION;
+  readonly read: () => BombadilObservationSnapshot;
+}
+
+export interface InstallBombadilObservationOptions {
+  fixture?: string | null;
+  target?: Window & typeof globalThis;
+  sources?: ObservationSources;
+  subscriptions?: Readable<unknown>[];
+}
+
+const defaultSources: ObservationSources = {
+  session: () => sessionStore.getSnapshot(),
+  view: () => windowStore.getView(),
+  dailyStats: () => get(dailyStatsStore),
+  categories: () => get(categoryStore),
+  goals: () => get(goalStore),
+  milestones: () => get(milestoneStore),
+};
+
+const defaultSubscriptions: Readable<unknown>[] = [
+  sessionStore,
+  dailyStatsStore,
+  categoryStore,
+  goalStore,
+  milestoneStore,
+  windowStore,
+];
+
+function cloneJson<T>(value: T): T {
+  return typeof structuredClone === 'function'
+    ? structuredClone(value)
+    : (JSON.parse(JSON.stringify(value)) as T);
+}
+
+/**
+ * Freeze a detached copy so a specification can never mutate live store state.
+ * Only use this on values already cloned by `createObservationSnapshot`.
+ */
+export function deepFreeze<T>(value: T): T {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const key of Object.keys(value as object)) {
+      deepFreeze((value as Record<string, unknown>)[key]);
+    }
+  }
+  return value;
+}
+
+export function createObservationSnapshot(
+  sources: ObservationSources,
+  fixture: string | null
+): BombadilObservationSnapshot {
+  const session = sources.session();
+  const daily = sources.dailyStats();
+  const categories = sources.categories();
+  const goals = sources.goals();
+  const milestones = sources.milestones();
+
+  return deepFreeze({
+    version: BOMBADIL_OBSERVATION_VERSION,
+    fixture,
+    ready: true as const,
+    view: sources.view(),
+    session: cloneJson(session),
+    sessions: cloneJson(daily.todaySessions),
+    categories: cloneJson(categories.categories),
+    goals: cloneJson(goals.goalsWithProgress),
+    milestones: cloneJson(milestones.milestonesWithProgress),
+    selectedCategoryId: categories.selectedCategoryId,
+    selectedGoalId: goals.selectedGoalId,
+    selectedMilestoneId: milestones.selectedMilestoneId,
+    filters: {
+      goals: goals.activeFilter,
+      milestones: milestones.activeFilter,
+    },
+    stats: cloneJson(daily.stats),
+  });
+}
+
+export function parseBombadilSearch(search: string): { enabled: boolean; fixture: string | null } {
+  const params = new URLSearchParams(search);
+  return {
+    enabled: params.get('bombadil') === '1',
+    fixture: params.get('fixture'),
+  };
+}
+
+export function shouldInstallBombadilHarness(mode: string, search: string): boolean {
+  return mode === 'bombadil' && parseBombadilSearch(search).enabled;
+}
+
+export function installBombadilObservation(
+  options: InstallBombadilObservationOptions = {}
+): () => void {
+  const sources = options.sources ?? defaultSources;
+  const target = options.target ?? window;
+  const fixture = options.fixture ?? null;
+  let snapshot = createObservationSnapshot(sources, fixture);
+
+  const unsubscribers = (options.subscriptions ?? defaultSubscriptions).map((store) =>
+    store.subscribe(() => {
+      snapshot = createObservationSnapshot(sources, fixture);
+    })
+  );
+
+  const api: BombadilObservationApi = Object.freeze({
+    version: BOMBADIL_OBSERVATION_VERSION,
+    read: () => snapshot,
+  });
+
+  Object.defineProperty(target, '__MARROW_BOMBADIL__', {
+    value: api,
+    configurable: true,
+    enumerable: false,
+    writable: false,
+  });
+
+  return () => {
+    unsubscribers.forEach((unsubscribe) => unsubscribe());
+    delete (target as unknown as { __MARROW_BOMBADIL__?: BombadilObservationApi }).__MARROW_BOMBADIL__;
+  };
+}
