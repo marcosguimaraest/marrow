@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { InMemoryCategoryRepository } from '../infra/in-memory-category-repository';
 import { InMemorySessionRepository } from '../infra/in-memory-session-repository';
+import { InMemoryGoalRepository } from '../infra/in-memory-goal-repository';
+import { InMemoryMilestoneRepository } from '../infra/in-memory-milestone-repository';
 import {
   BOMBADIL_FIXTURE_IDS,
   BOMBADIL_FIXTURES,
   applyBombadilFixture,
   isBombadilFixtureName,
 } from './bombadil-fixtures';
+import { PLANNING_IDS as ids } from './bombadil-planning-ids';
 
 const today = '2026-11-25';
 
@@ -20,7 +23,10 @@ function dependencies() {
 
 describe('Bombadil fixtures', () => {
   it('recognizes only the documented fixture names', () => {
-    expect(BOMBADIL_FIXTURES).toEqual(['empty', 'interrupted-session', 'session-expiry', 'hub-dense']);
+    expect(BOMBADIL_FIXTURES).toEqual([
+      'empty', 'interrupted-session', 'session-expiry', 'hub-dense',
+      'planning-categories', 'planning-goals', 'planning-milestones',
+    ]);
     expect(isBombadilFixtureName('interrupted-session')).toBe(true);
     expect(isBombadilFixtureName('empty')).toBe(true);
     expect(isBombadilFixtureName('random')).toBe(false);
@@ -79,5 +85,26 @@ describe('Bombadil fixtures', () => {
 
   it('rejects an unknown fixture instead of silently running unseeded', async () => {
     await expect(applyBombadilFixture('random' as never, dependencies())).rejects.toThrow(/unknown bombadil fixture/i);
+  });
+
+  it('seeds distinct daily and multi-day progress inputs for planning', async () => {
+    const deps = dependencies();
+    const goalRepository = new InMemoryGoalRepository(deps.sessionRepository);
+    const milestoneRepository = new InMemoryMilestoneRepository(goalRepository, deps.sessionRepository);
+    await applyBombadilFixture('planning-goals', { ...deps, goalRepository, milestoneRepository });
+
+    const rows = await deps.sessionRepository.findAll();
+    expect(rows).toHaveLength(6);
+    expect(rows.filter(({ goalId }) => goalId === ids.fixedGoal)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ date: today, actualFocusSec: 360 }),
+      expect.objectContaining({ date: '2026-11-24', actualFocusSec: 720 }),
+    ]));
+    expect(rows.find(({ id }) => id === ids.ledgerSession)).toMatchObject({
+      categoryId: ids.ledgerCategory, date: today, actualFocusSec: 150,
+    });
+    expect(await goalRepository.findById(ids.protectedGoal)).toMatchObject({ categoryId: ids.protectedCategory });
+    expect(await goalRepository.findById(ids.historicalGoal)).toMatchObject({
+      date: '2026-11-24', status: 'COMPLETED', milestoneId: ids.milestone,
+    });
   });
 });

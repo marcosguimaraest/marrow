@@ -112,6 +112,18 @@ describe('Bombadil observation contract', () => {
     }).toThrow();
   });
 
+  it('detaches optional repository records for the selected planning fixture', () => {
+    const ledgerCategory = { ...category, isActive: false };
+    const records = { ledgerCategory, fixedGoal: null, historicalGoal: null, milestone: null };
+    const snapshot = createObservationSnapshot(sources(), 'planning-categories', records);
+
+    ledgerCategory.isActive = true;
+    expect(snapshot.planningRecords?.ledgerCategory?.isActive).toBe(false);
+    expect(Object.isFrozen(snapshot.planningRecords)).toBe(true);
+    expect(Object.isFrozen(snapshot.planningRecords?.ledgerCategory)).toBe(true);
+    expect(createObservationSnapshot(sources(), 'empty')).not.toHaveProperty('planningRecords');
+  });
+
   it('exposes only a version and a read function, never a mutator', () => {
     const target = {} as Window & typeof globalThis;
 

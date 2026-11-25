@@ -2,9 +2,9 @@ import { get } from 'svelte/store';
 import type { Category } from '../domain/category';
 import type { DailyStats } from '../domain/daily-stats';
 import type { GoalFilter, GoalStoreState } from '../stores/goal-store';
-import type { GoalWithProgress } from '../domain/goal';
+import type { Goal, GoalWithProgress } from '../domain/goal';
 import type { MilestoneFilter, MilestoneStoreState } from '../stores/milestone-store';
-import type { MilestoneWithProgress } from '../domain/milestone';
+import type { Milestone, MilestoneWithProgress } from '../domain/milestone';
 import type { Session } from '../domain/session';
 import type { CategoryStoreState } from '../stores/category-store';
 import type { SessionStoreState } from '../stores/session-store';
@@ -19,6 +19,13 @@ import {
 } from '../stores';
 
 export const BOMBADIL_OBSERVATION_VERSION = 1 as const;
+
+export interface PlanningRecords {
+  ledgerCategory: Category | null;
+  fixedGoal: Goal | null;
+  historicalGoal: Goal | null;
+  milestone: Milestone | null;
+}
 
 export interface BombadilObservationSnapshot {
   readonly version: typeof BOMBADIL_OBSERVATION_VERSION;
@@ -39,6 +46,7 @@ export interface BombadilObservationSnapshot {
     readonly milestones: MilestoneFilter;
   };
   readonly stats: Readonly<DailyStats>;
+  readonly planningRecords?: Readonly<PlanningRecords>;
 }
 
 export interface ObservationSources {
@@ -60,6 +68,7 @@ export interface InstallBombadilObservationOptions {
   fixture?: string | null;
   target?: Window & typeof globalThis;
   sources?: ObservationSources;
+  planningRecords?: () => PlanningRecords;
 }
 
 const defaultSources: ObservationSources = {
@@ -95,7 +104,8 @@ export function deepFreeze<T>(value: T): T {
 
 export function createObservationSnapshot(
   sources: ObservationSources,
-  fixture: string | null
+  fixture: string | null,
+  planningRecords?: PlanningRecords
 ): BombadilObservationSnapshot {
   const session = sources.session();
   const daily = sources.dailyStats();
@@ -122,6 +132,7 @@ export function createObservationSnapshot(
       milestones: milestones.activeFilter,
     },
     stats: cloneJson(daily.stats),
+    ...(planningRecords && { planningRecords: cloneJson(planningRecords) }),
   });
 }
 
@@ -146,7 +157,7 @@ export function installBombadilObservation(
 
   const api: BombadilObservationApi = Object.freeze({
     version: BOMBADIL_OBSERVATION_VERSION,
-    read: () => createObservationSnapshot(sources, fixture),
+    read: () => createObservationSnapshot(sources, fixture, options.planningRecords?.()),
   });
 
   Object.defineProperty(target, '__MARROW_BOMBADIL__', {

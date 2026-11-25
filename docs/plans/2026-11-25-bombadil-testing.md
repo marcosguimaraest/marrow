@@ -90,7 +90,7 @@ No data schema change is proposed. Any test-only observation contract must remai
 - [x] Map Hub overlays, keyboard paths, and fullscreen measurements for the next suite.
 - [x] Implement and run Hub/modal coverage under R8-R9 using the shared harness and a failing case for each new behavior check.
 - [x] Map planning edits and relationships. Verify that editing a milestone's lifecycle refreshes the linked goal cards and clears a completed target.
-- [ ] Implement and run planning integrity coverage under R10 using seeded relationships and a failing case for each new behavior check.
+- [x] Implement and run planning integrity coverage under R10 using seeded relationships and a failing case for each new behavior check.
 - [ ] Verify all three suites, document their actual scope and runtime limitations, synchronize specs, record any important technical decision in an ADR, and remove this temporary plan.
 
 ### Shared action and observation rules

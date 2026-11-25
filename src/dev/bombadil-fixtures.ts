@@ -4,8 +4,9 @@ import type { IGoalRepository } from '../domain/goal-repository';
 import type { IMilestoneRepository } from '../domain/milestone-repository';
 import type { Session } from '../domain/session';
 import { getLocalDateString } from '../domain/date-utils';
+import { isPlanningFixture, PLANNING_FIXTURES, seedPlanningFixture } from './bombadil-planning-fixture';
 
-export const BOMBADIL_FIXTURES = ['empty', 'interrupted-session', 'session-expiry', 'hub-dense'] as const;
+export const BOMBADIL_FIXTURES = ['empty', 'interrupted-session', 'session-expiry', 'hub-dense', ...PLANNING_FIXTURES] as const;
 export type BombadilFixtureName = (typeof BOMBADIL_FIXTURES)[number];
 
 export const BOMBADIL_FIXTURE_IDS = {
@@ -43,6 +44,10 @@ export async function applyBombadilFixture(
   const today = dependencies.getCurrentDate?.() ?? getLocalDateString();
   if (name === 'hub-dense') {
     await seedDenseHub(dependencies, today);
+    return;
+  }
+  if (isPlanningFixture(name)) {
+    await seedPlanningFixture(dependencies, today);
     return;
   }
 

@@ -9,7 +9,29 @@ import {
   sessionRepository,
 } from '../stores';
 import { applyBombadilFixture, isBombadilFixtureName } from './bombadil-fixtures';
-import { installBombadilObservation, parseBombadilSearch } from './bombadil-observation';
+import { installBombadilObservation, parseBombadilSearch, type PlanningRecords } from './bombadil-observation';
+import { isPlanningFixture } from './bombadil-planning-fixture';
+import { PLANNING_IDS } from './bombadil-planning-ids';
+
+async function observePlanningRecords(): Promise<() => PlanningRecords> {
+  let records: PlanningRecords = { ledgerCategory: null, fixedGoal: null, historicalGoal: null, milestone: null };
+  let revision = 0;
+  const refresh = async () => {
+    const current = ++revision;
+    const [ledgerCategory, fixedGoal, historicalGoal, milestone] = await Promise.all([
+      categoryRepository.findById(PLANNING_IDS.ledgerCategory),
+      goalRepository.findById(PLANNING_IDS.fixedGoal),
+      goalRepository.findById(PLANNING_IDS.historicalGoal),
+      milestoneRepository.findById(PLANNING_IDS.milestone),
+    ]);
+    if (current === revision) records = { ledgerCategory, fixedGoal, historicalGoal, milestone };
+  };
+  await refresh();
+  categoryStore.subscribe(() => void refresh());
+  goalStore.subscribe(() => void refresh());
+  milestoneStore.subscribe(() => void refresh());
+  return () => records;
+}
 
 /**
  * Test-only entry point used exclusively by the `bombadil` Vite build mode.
@@ -31,7 +53,8 @@ export async function installBombadilHarness(): Promise<boolean> {
   await goalStore.refresh();
   await milestoneStore.refresh();
 
-  installBombadilObservation({ fixture });
+  const planningRecords = isPlanningFixture(fixture) ? await observePlanningRecords() : undefined;
+  installBombadilObservation({ fixture, planningRecords });
 
   document.documentElement.dataset.bombadilReady = '1';
   document.documentElement.dataset.bombadilFixture = fixture;
