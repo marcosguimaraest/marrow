@@ -62,10 +62,10 @@
 <style>
   @media (min-width: 768px) and (max-height: 850px) {
     .free-focus-message { margin-top: 0.5rem; }
-    .summary-card { margin-top: 0.5rem; gap: 0.5rem; padding: 0.75rem; }
+    :global(.hub-screen) .summary-card { margin-top: 0.5rem; gap: 0.5rem; padding: 0.75rem; }
   }
 
   @media (min-width: 768px) and (max-height: 760px) {
-    .summary-card { margin-top: 0.35rem; padding: 0.6rem; }
+    :global(.hub-screen) .summary-card { margin-top: 0.35rem; padding: 0.6rem; }
   }
 </style>

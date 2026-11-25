@@ -72,17 +72,6 @@ export async function inspectHubSession(page: Page) {
   });
 }
 
-export async function returnToHub(page: Page) {
-  await page.evaluate(async () => {
-    const urls = [...new Set(performance.getEntriesByType('resource')
-      .map(entry => entry.name)
-      .filter(name => new URL(name).pathname === '/src/stores/index.ts'))];
-    if (urls.length !== 1) throw new Error(`Expected exactly one loaded store module URL; found ${urls.length}`);
-    const stores = await import(urls[0]);
-    await stores.windowStore.toHub();
-  });
-}
-
 export async function seedPlanning(page: Page, options: { goals?: number; milestones?: number; linkedGoals?: number } = {}) {
   const counts = { goals: 60, milestones: 12, linkedGoals: 20, ...options };
   await page.evaluate(async ({ goals, milestones, linkedGoals }) => {

@@ -54,7 +54,6 @@
   .planning-plane {
     display: flex;
     min-width: 0;
-    min-height: 0;
     max-width: 28.75rem;
     max-height: 0;
     overflow: hidden;
@@ -76,32 +75,38 @@
   }
 
   .clock-plane {
-    min-width: 0;
-    min-height: 0;
-    max-height: 100%;
-    overflow-x: hidden;
-    overflow-y: auto;
-    padding: 0.5rem;
-  }
-
-  .clock-content {
     display: flex;
-    min-height: 100%;
-    width: 100%;
-    flex: 0 0 auto;
+    min-width: 0;
     flex-direction: column;
     align-items: center;
     justify-content: center;
+    padding: 0.5rem;
   }
 
+  .clock-content { display: contents; }
+
   @media (min-width: 768px) {
-    .stage-inner {
+    :global(.hub-screen) .stage-inner {
       grid-template-rows: minmax(0, 1fr);
       align-items: stretch;
     }
 
-    .clock-plane {
+    :global(.hub-screen) .planning-plane { min-height: 0; }
+
+    :global(.hub-screen) .clock-plane {
+      display: block;
       height: 100%;
+      min-height: 0;
+      overflow-x: hidden;
+      overflow-y: auto;
+    }
+
+    :global(.hub-screen) .clock-content {
+      display: flex;
+      min-height: 100%;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
     }
   }
 
@@ -137,6 +142,6 @@
   }
 
   @media (min-width: 768px) and (max-height: 760px) {
-    .split-plane { padding-block: 0.5rem; }
+    :global(.hub-screen) .split-plane { padding-block: 0.5rem; }
   }
 </style>

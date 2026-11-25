@@ -44,7 +44,7 @@
   }
 
   @media (min-width: 768px) and (max-height: 760px) {
-    .kinetic-clock { width: 13rem; height: 13rem; margin-bottom: 0.5rem; }
-    .clock-face { width: 8.5rem; height: 8.5rem; }
+    :global(.hub-screen) .kinetic-clock { width: 13rem; height: 13rem; margin-bottom: 0.5rem; }
+    :global(.hub-screen) .clock-face { width: 8.5rem; height: 8.5rem; }
   }
 </style>

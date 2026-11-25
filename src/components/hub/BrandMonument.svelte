@@ -54,8 +54,8 @@
   }
 
   @media (min-width: 768px) and (max-height: 760px) {
-    h1 { margin-bottom: 0.25rem; }
-    button { margin-bottom: 0.35rem; }
-    p { line-height: 1.25; }
+    :global(.hub-screen) h1 { margin-bottom: 0.25rem; }
+    :global(.hub-screen) button { margin-bottom: 0.35rem; }
+    :global(.hub-screen) p { line-height: 1.25; }
   }
 </style>
