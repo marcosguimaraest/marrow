@@ -15,10 +15,6 @@
     pauseMode?: 'defined' | 'arbitrary';
     busy?: boolean;
     onUnlink?: () => void;
-    /** @deprecated Pause now lives on the clock face; accepted temporarily for integration compatibility. */
-    onPause?: (minutes?: number) => void;
-    /** @deprecated Resume now lives on the clock face; accepted temporarily for integration compatibility. */
-    onResume?: () => void;
     onFinish?: () => void;
     onInterrupt?: () => void;
   }

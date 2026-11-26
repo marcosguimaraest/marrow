@@ -349,7 +349,8 @@
       formattedTime={formatDurationMinutesSeconds(activeSession ? $sessionStore.focusRemainingSec : durationMin * 60)}
       modeLabel={activeSession ? statusLabel : selectedTarget ? 'TEMPO RESTANTE FIXO' : 'BLOCO PADRÃO'}
       state={clockState}
-      disabled={busy || !initialized}
+      disabled={!initialized}
+      busy={busy}
       onActivate={activateClock}
       sessionId={activeSession?.id}
     />

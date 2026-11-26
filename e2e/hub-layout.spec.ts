@@ -102,6 +102,33 @@ async function ringStyle(page: Page) {
   });
 }
 
+/**
+ * Holds the real sessionStore.startSession promise for at least 300 ms so the
+ * busy clock contract can be exercised. Release it with __releaseClockStart().
+ */
+async function gateClockStart(page: Page) {
+  await page.evaluate(async () => {
+    const urls = [...new Set(performance.getEntriesByType('resource')
+      .map(entry => entry.name)
+      .filter(name => new URL(name).pathname === '/src/stores/index.ts'))];
+    if (urls.length !== 1) throw new Error(`Expected exactly one loaded store module URL; found ${urls.length}`);
+    const stores = await import(urls[0]);
+    const original = stores.sessionStore.startSession.bind(stores.sessionStore);
+    const state = window as unknown as { __clockStartPending?: boolean; __releaseClockStart?: () => void };
+    stores.sessionStore.startSession = async (...args: Parameters<typeof original>) => {
+      state.__clockStartPending = true;
+      const startedAt = performance.now();
+      await new Promise<void>(resolve => {
+        state.__releaseClockStart = () => {
+          setTimeout(resolve, Math.max(0, 300 - (performance.now() - startedAt)));
+        };
+      });
+      state.__clockStartPending = false;
+      return original(...args);
+    };
+  });
+}
+
 for (const viewport of hubViewports) {
   test(`hub frame contains document and required controls at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     test.setTimeout(150000);
@@ -902,6 +929,44 @@ for (const viewport of fullscreenViewports) {
     await expect(page.getByText('FOCO ATIVO', { exact: true }).first()).toBeVisible();
     await page.waitForTimeout(800);
     expect(await ring.evaluate(element => getComputedStyle(element).transform)).not.toBe(frozen);
+    await expect(page.locator('.hub-screen')).toBeVisible();
+  });
+}
+
+for (const viewport of fullscreenViewports) {
+  test(`clock keeps keyboard focus through an awaited start at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    await expect(page.locator('.hub-screen')).toBeVisible();
+    await gateClockStart(page);
+
+    const clockStart = page.getByRole('button', { name: 'Iniciar foco', exact: true });
+    await clockStart.focus();
+    await expect(clockStart).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __clockStartPending?: boolean }).__clockStartPending === true)).toBe(true);
+
+    expect(await page.evaluate(() => {
+      const active = document.activeElement as HTMLElement | null;
+      return {
+        label: active?.getAttribute('aria-label') ?? null,
+        disabled: active instanceof HTMLButtonElement ? active.disabled : null,
+        ariaDisabled: active?.getAttribute('aria-disabled') ?? null,
+      };
+    })).toEqual({ label: 'Iniciar foco', disabled: false, ariaDisabled: 'true' });
+    expect((await inspectHubSession(page)).activeSession).toBeNull();
+
+    await page.evaluate(() => (window as unknown as { __releaseClockStart?: () => void }).__releaseClockStart?.());
+    const clockPause = page.getByRole('button', { name: 'Pausar foco', exact: true });
+    await expect(clockPause).toBeVisible();
+    await expect(clockPause).toBeFocused();
+    await expect(page.locator('.hub-screen')).toBeVisible();
+
+    await page.keyboard.press('Space');
+    await expect(page.getByRole('button', { name: 'Retomar foco', exact: true })).toBeVisible();
+    const paused = await inspectHubSession(page);
+    expect(paused.isPaused).toBe(true);
+    expect(paused.sessions).toHaveLength(1);
     await expect(page.locator('.hub-screen')).toBeVisible();
   });
 }
