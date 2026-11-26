@@ -5,7 +5,7 @@
 `ExpandedHubView.svelte` conecta stores/serviços, modais, contexto e atalhos. Os componentes em `src/components/hub/` recebem props/callbacks sem estado global ou Tauri:
 
 - `TopBar`/`BottomBar`: saldo, presets, áudio, status, início/retorno ao foco e navegação.
-- `KineticClockCluster`/`BrandMonument`: tempo, modo, manifesto e alternância do drawer.
+- `KineticClockCluster`/`BrandMonument`: relógio interativo, estado de foco, manifesto e alternância do drawer.
 - `SplitPlaneLayout`: centro ou drawer lateral no desktop, empilhamento mobile, reticle e movimento reduzido.
 - `PlanningDrawer`/`GoalCard`/`MilestoneCard`: filtros, criação, seleção, progresso sólido, hierarquia e ações de contexto.
 - `FocusSetup`/`FocusSummary`/`DailyOverview`/`HubPanel`: configuração, alvo/sessão, estatísticas/histórico e painéis.
@@ -27,11 +27,12 @@ O drawer fechado permanece montado para transição, mas fica inerte, invisível
 - O alvo define categoria e duração restante, bloqueando presets. Mostra o marco pai quando existe; desvincular restaura 45 minutos e seleção livre. Alvo concluído, desativado ou ausente após atualização é desmarcado.
 - Ajustes permitem missão, categoria, duração livre de 5 a 180 minutos, escudo e áudio. Categorias podem ser criadas/editadas/desativadas, com proteção para categorias padrão e metas vinculadas.
 - Ao abrir um modal sobre Ajustes, o painel fica inerte e suspende sua captura de teclado. O modal superior recebe foco, contém Tab/Shift+Tab e trata Escape. Ao fechar, o foco retorna ao acionador; se a desativação removeu esse botão, retorna a Nova Categoria.
-- Iniciar chama `sessionStore.startSession()` e abre `ACTIVE_SESSION` em `main`. Havendo sessão ativa, apenas retorna à concentração.
-- Um guard síncrono bloqueia início concorrente. Falha de inicialização bloqueia início por botão/teclado; falhas são exibidas e permitem retry.
-- Espaço inicia/retorna somente fora de controles interativos, diálogos e menus, sem modificadores/repetição. Escape fecha o menu de contexto.
-- A sessão ativa oferece pausa definida/livre, retomada, conclusão e interrupção confirmada no Hub. Preset/status/escudo refletem a sessão em execução.
-- Dashboard/Estatísticas mostram foco por categoria; Histórico mostra sessões de hoje e retoma interrompidas quando nenhuma sessão está ativa. Ciclos abre o filtro de ciclo; Ajustes abre configuração.
+- O relógio pronto e o botão **Iniciar foco** iniciam o bloco configurado no Hub. Um clique duplo nesses controles executa apenas a primeira ação. Um início bem-sucedido fecha **Metas & Marcos**. O usuário pode reabrir o painel durante o foco, e a contagem, a pausa e a retomada preservam essa escolha.
+- O relógio mostra o tempo restante e é o controle de pausa e retomada do Hub. Clique, Enter ou Espaço no relógio iniciam, pausam sem prazo ou retomam o bloco conforme o estado. Em pausa, o tempo restante fica congelado e o relógio mostra **Em pausa**. A missão, a categoria, os detalhes da pausa, a conclusão e a interrupção com confirmação ficam acessíveis na coluna central.
+- O atalho global Espaço age em áreas não interativas, sem modificadores ou repetição e fora de diálogos ou menus. Com foco no relógio, o botão trata a tecla uma única vez. Durante um comando assíncrono, o relógio mantém o foco de teclado e ignora novas ativações. Falhas aparecem no Hub e permitem nova tentativa. Escape fecha o menu de contexto.
+- Durante o foco, somente o anel tracejado externo gira, uma volta a cada 60 segundos ativos. A pausa mantém o ângulo e a retomada continua do mesmo ponto. Uma nova sessão inicia o anel na posição original. Com movimento reduzido, o anel permanece parado e o estado textual continua visível.
+- **Voltar ao foco** abre explicitamente a tela de concentração da sessão ativa, onde as pausas definidas seguem disponíveis. Preset, status e escudo refletem a sessão em execução.
+- Dashboard/Estatísticas mostram foco por categoria. Histórico mostra as sessões de hoje e recupera uma sessão interrompida no Hub quando não há sessão ativa, fechando o painel após a recuperação. Ciclos abre o filtro de ciclo. Ajustes abre a configuração.
 - O mute vive no serviço de áudio e sobrevive à remontagem do Hub na execução do app. Todos os sons sintetizados o respeitam.
 
 ## Planejamento
