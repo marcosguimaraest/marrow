@@ -147,16 +147,24 @@
           categoryId: sessionCategoryId || undefined,
           goalId: selectedTarget?.goal.id,
         });
+        isDrawerOpen = false;
       }
-      await windowStore.toActiveSession();
     });
+  }
+
+  function openConcentration() {
+    void perform(() => windowStore.toActiveSession());
+  }
+
+  function primaryFocusAction() {
+    if (sessionStore.getSnapshot().activeSession) openConcentration();
+    else void startFocus();
   }
 
   function resumeInterrupted(id: string) {
     void perform(async () => {
       if (!sessionStore.getSnapshot().activeSession) await sessionStore.resumeInterruptedSession(id);
       panel = null;
-      await windowStore.toActiveSession();
     });
   }
 
@@ -272,7 +280,7 @@
     const interactive = 'input, textarea, select, button, a, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="menu"], [role="dialog"], [role="textbox"], [role="combobox"]';
     if (event.composedPath().some(node => node instanceof Element && !!node.closest(interactive))) return;
     event.preventDefault();
-    void startFocus();
+    primaryFocusAction();
   }
   onMount(() => { const query = window.matchMedia?.('(min-width: 768px)'); const update = () => { desktopSnap = query?.matches ?? false; }; update(); query?.addEventListener('change', update); return () => query?.removeEventListener('change', update); });
 </script>
@@ -357,7 +365,7 @@
     shieldEnabled={activeSession?.shieldEnabled ?? shieldEnabled}
     {startLabel}
     disabled={busy || !initialized}
-    onStartFocus={startFocus}
+    onStartFocus={primaryFocusAction}
     onOpenStats={() => panel = 'stats'}
     onNavigate={navigate}
   />

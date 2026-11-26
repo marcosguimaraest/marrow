@@ -66,6 +66,17 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
   function space(element: EventTarget = target, init: KeyboardEventInit = {}) {
     element.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true, ...init }));
   }
+  function planningDrawer() {
+    return target.querySelector<HTMLElement>('aside[aria-label="Painel de Metas e Marcos"]');
+  }
+  function drawerIsOpen() {
+    const drawer = planningDrawer();
+    return !!drawer && drawer.getAttribute('aria-hidden') === 'false' && !drawer.inert;
+  }
+  function expectDrawerClosed() {
+    expect(planningDrawer()?.getAttribute('aria-hidden')).toBe('true');
+    expect(planningDrawer()?.inert).toBe(true);
+  }
   async function selectTarget() {
     await click('CICLOS');
     const card = target.querySelector<HTMLElement>('[data-goal-id="target"] [role="button"]')!;
@@ -136,10 +147,98 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
     await click('AJUSTES');
     expect(target.querySelector<HTMLInputElement>('[id$="-focus-duration"]')?.disabled).toBe(true);
     await click('Fechar painel');
+    expect(drawerIsOpen()).toBe(true);
     if (trigger === 'click') await click('INICIAR FOCO (50 MIN)'); else { space(); await settle(); }
     expect(harness.service.activeSession).toMatchObject({ goalId: 'target', categoryId: 'cat_study', plannedDurationSec: 3000 });
-    expect(get(harness.windowStore)).toBe('ACTIVE_SESSION');
+    expect(get(harness.windowStore)).toBe('HUB');
+    expect(target.querySelector('[data-testid="timer-display"]')?.textContent).toContain('50:00');
+    expectDrawerClosed();
     expect((await harness.sessions.findAll())).toHaveLength(2);
+  });
+
+  it('starts a free block on the hub, collapsing an open drawer after the session persists', async () => {
+    await render(); await click('AJUSTES');
+    await click('Selecionar categoria: ESTUDO & LEITURA');
+    const mission = target.querySelector<HTMLInputElement>('[id$="-focus-mission"]')!;
+    mission.value = 'Ler o capítulo'; mission.dispatchEvent(new Event('input', { bubbles: true }));
+    await click('Fechar painel');
+    await click('CICLOS');
+    expect(drawerIsOpen()).toBe(true);
+    await click('INICIAR FOCO');
+    expect(get(harness.windowStore)).toBe('HUB');
+    expect(harness.service.activeSession).toMatchObject({ mission: 'Ler o capítulo', categoryId: 'cat_study', plannedDurationSec: 2700, shieldEnabled: true });
+    expect(target.querySelector('[data-testid="timer-display"]')?.textContent).toContain('45:00');
+    expectDrawerClosed();
+    expect(button('VOLTAR AO FOCO')).toBeDefined();
+    expect((await harness.sessions.findAll())).toHaveLength(2);
+  });
+
+  it('keeps an already closed drawer closed when a linked target starts on the hub', async () => {
+    await render(); await selectTarget();
+    target.querySelector<HTMLButtonElement>('[aria-controls="hub-planning-drawer"]')!.click();
+    await settle();
+    expectDrawerClosed();
+    await click('INICIAR FOCO (50 MIN)');
+    expect(get(harness.windowStore)).toBe('HUB');
+    expect(harness.service.activeSession).toMatchObject({ goalId: 'target', plannedDurationSec: 3000 });
+    expectDrawerClosed();
+    expect(button('VOLTAR AO FOCO')).toBeDefined();
+  });
+
+  it('resumes an interrupted history session on the hub and closes the history panel', async () => {
+    await harness.sessions.save({ ...(await harness.sessions.findById('past'))!, id: 'interrupted', mission: 'Continuar leitura', status: 'INTERRUPTED', actualFocusSec: 120, plannedDurationSec: 900, goalId: undefined });
+    await render(); await click('HISTÓRICO');
+    expect(target.querySelector('[role="dialog"]')?.textContent).toContain('HISTÓRICO DE HOJE');
+    await click('Retomar: Continuar leitura');
+    expect(get(harness.windowStore)).toBe('HUB');
+    expect(target.querySelector('[role="dialog"]')).toBeNull();
+    expect(harness.service.activeSession?.id).toBe('interrupted');
+    expect(target.querySelector('[data-testid="timer-display"]')?.textContent).toContain('13:00');
+    expect((await harness.sessions.findAll())).toHaveLength(2);
+  });
+
+  it('keeps the drawer and configuration when a start fails, then collapses it on retry', async () => {
+    await render(); await click('AJUSTES');
+    await click('Selecionar categoria: ESTUDO & LEITURA');
+    const mission = target.querySelector<HTMLInputElement>('[id$="-focus-mission"]')!;
+    mission.value = 'Escrever proposta'; mission.dispatchEvent(new Event('input', { bubbles: true }));
+    await click('Fechar painel');
+    await click('CICLOS');
+    expect(drawerIsOpen()).toBe(true);
+    let rejectSave!: (error: Error) => void;
+    vi.spyOn(harness.sessions, 'save').mockImplementationOnce(() => new Promise((_, reject) => { rejectSave = reject; }));
+    button('INICIAR FOCO').click();
+    await settle();
+    expect(button('INICIAR FOCO').disabled).toBe(true);
+    rejectSave(new Error('disk busy')); await settle();
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain('disk busy');
+    expect(drawerIsOpen()).toBe(true);
+    expect(harness.service.activeSession).toBeNull();
+    await click('AJUSTES');
+    expect(target.querySelector<HTMLInputElement>('[id$="-focus-mission"]')?.value).toBe('Escrever proposta');
+    await click('Fechar painel');
+    await click('INICIAR FOCO');
+    expect(harness.service.activeSession?.mission).toBe('Escrever proposta');
+    expectDrawerClosed();
+    expect(get(harness.windowStore)).toBe('HUB');
+  });
+
+  it('creates only one session when the start action is activated repeatedly while pending', async () => {
+    await render();
+    const start = button('INICIAR FOCO');
+    start.click(); start.click(); start.click();
+    await settle();
+    expect(harness.service.activeSession).not.toBeNull();
+    expect((await harness.sessions.findAll())).toHaveLength(2);
+    expect(get(harness.windowStore)).toBe('HUB');
+  });
+
+  it('keeps explicit concentration navigation available from the hub footer', async () => {
+    await render(); await click('INICIAR FOCO');
+    expect(get(harness.windowStore)).toBe('HUB');
+    await click('VOLTAR AO FOCO');
+    expect(get(harness.windowStore)).toBe('ACTIVE_SESSION');
+    expect(harness.service.activeSession).not.toBeNull();
   });
 
   it('reactively updates a target duration and unlink restores free category and 45 minutes', async () => {
@@ -265,7 +364,7 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
     await click('Fechar painel'); await click('HISTÓRICO');
     await click('Retomar: Continuar leitura');
     expect(harness.service.activeSession?.id).toBe('interrupted');
-    expect(get(harness.windowStore)).toBe('ACTIVE_SESSION');
+    expect(get(harness.windowStore)).toBe('HUB');
     await click('AJUSTES');
     expect(target.querySelector('[id$="-focus-mission"]')).not.toBeNull();
     await click('Fechar painel');
