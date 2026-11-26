@@ -164,6 +164,10 @@ failure or an outer timeout is reported as a runtime failure.
 - Results cover the browser fallback adapters. Native SQLite, Windows
   notifications, and native window behavior require separate verification.
 - Bombadil reproduction is best-effort and may report divergence.
+- Bombadil's `DoubleClick` action does not emit the browser's real two-click
+  sequence (detail 1 then detail 2), so Marrow's multi-click guard rejects it.
+  Session specs use normal clicks; Playwright owns canonical double-click
+  coverage.
 - Traces are local and ignored by Git (`bombadil/traces/`). Attach the relevant
   trace and the printed inspect/reproduce commands when reporting a failure.
 - The suites run locally.

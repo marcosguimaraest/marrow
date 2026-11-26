@@ -38,9 +38,9 @@ const surface = extract(({ document, window, lastAction }) => {
     reason: reason?.value ?? null,
     reasonFocused: Boolean(reason && document.activeElement === reason),
     actions: {
-      start: click(start, true),
+      start: click(start),
       hub: button('HUB INICIAL'),
-      concentration: click(back, true),
+      concentration: click(back),
       definedPauses: ['+5m Café', '+10m Respirar', '+15m Alongar', 'PAUSAR SESSÃO'].map((name) => button(name)),
       freePause: click(clockPause),
       concentrationResume: button('RETOMAR FOCO'),
@@ -167,7 +167,7 @@ const historyOpen: SessionStep = {
 
 const sessionSteps: SessionStep[] = [
   {
-    name: 'start-with-double-activation', offers: offer('start'),
+    name: 'start-focus-from-hub', offers: offer('start'),
     settled: (state) => onHub(state) && running(state),
     check: (state, before) => !active(before)
       && state.snapshot.persistedSessions.length === before.snapshot.persistedSessions.length + 1
@@ -180,7 +180,7 @@ const sessionSteps: SessionStep[] = [
   },
   { name: 'close-active-history', offers: offer('closeHistory'), settled: (state) => !state.history, check: sameActive },
   {
-    name: 'double-activate-return-to-focus', offers: offer('concentration'),
+    name: 'return-to-focus-from-hub', offers: offer('concentration'),
     settled: concentrating, check: sameActive,
   },
   focusTick('focus-ticks-after-navigation'),
