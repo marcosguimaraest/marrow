@@ -4,6 +4,7 @@
     modeLabel?: string;
     state?: 'ready' | 'focusing' | 'paused';
     disabled?: boolean;
+    busy?: boolean;
     onActivate?: () => void;
     sessionId?: string;
   }
@@ -13,6 +14,7 @@
     modeLabel = 'BLOCO PADRÃO',
     state = 'ready',
     disabled = false,
+    busy = false,
     onActivate,
     sessionId,
   }: Props = $props();
@@ -24,8 +26,13 @@
 
   let actionLabel = $derived(actionLabels[state]);
   let cueLabel = $derived(cueLabels[state]);
-  let ringAnimationName = $derived(state === 'ready' ? 'none' : 'clock-ring-spin');
-  let ringPlayState = $derived(state === 'paused' ? 'paused' : 'running');
+
+  // An awaited command sets busy without native disabled, so the button keeps
+  // keyboard focus; unavailable controls use native disabled. Guard both.
+  function activate() {
+    if (disabled || busy) return;
+    onActivate?.();
+  }
 </script>
 
 <div class="kinetic-clock relative w-64 h-64 md:w-80 md:h-80 flex items-center justify-center mb-6">
@@ -35,8 +42,10 @@
       class="clock-trigger"
       aria-label={actionLabel}
       aria-describedby={descriptionId}
-      {disabled}
-      onclick={onActivate}
+      class:clock-trigger--busy={busy}
+      disabled={disabled}
+      aria-disabled={busy ? 'true' : undefined}
+      onclick={activate}
     >
       {@render dial()}
       <span id={descriptionId} class="sr-only">{formattedTime}, {modeLabel}</span>
@@ -66,11 +75,6 @@
         stroke="currentColor"
         stroke-dasharray="3 13"
         stroke-width="1.5"
-        style:animation-name={ringAnimationName}
-        style:animation-duration="60s"
-        style:animation-timing-function="linear"
-        style:animation-iteration-count="infinite"
-        style:animation-play-state={ringPlayState}
       ></circle>
     {/key}
     <!-- Secondary forest circle -->
@@ -118,12 +122,26 @@
     outline-offset: 6px;
   }
 
-  .clock-trigger:disabled { cursor: not-allowed; }
+  .clock-trigger:disabled,
+  .clock-trigger--busy { cursor: not-allowed; }
 
   .clock-ring {
     transform-box: view-box;
     transform-origin: 160px 160px;
   }
+
+  /* Shared by the focusing and paused classes so Svelte can scope the
+     animation-name alongside the keyframes; only play-state varies. */
+  .clock-ring--active,
+  .clock-ring--paused {
+    animation-name: clock-ring-spin;
+    animation-duration: 60s;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+    animation-play-state: running;
+  }
+
+  .clock-ring--paused { animation-play-state: paused; }
 
   @keyframes clock-ring-spin {
     from { transform: rotate(0deg); }
@@ -145,8 +163,8 @@
     white-space: nowrap;
   }
 
-  .clock-trigger:not(:disabled):hover .clock-cue,
-  .clock-trigger:focus-visible .clock-cue {
+  .clock-trigger:not(:disabled):not(.clock-trigger--busy):hover .clock-cue,
+  .clock-trigger:not(.clock-trigger--busy):focus-visible .clock-cue {
     opacity: 1;
   }
 

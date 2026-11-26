@@ -30,7 +30,7 @@
   <section aria-label="Controles da sessão ativa" class="summary-card mt-4 flex w-full max-w-xl flex-col gap-3 rounded-marrow bg-surface-bright p-4 stamp-border shadow-brutal-sm">
     <div class="flex flex-wrap items-center justify-between gap-2 font-label-md text-label-md text-forest-dark"><span aria-live="polite">{isPaused ? 'EM PAUSA' : 'FOCO ATIVO'}</span><span>{categoryName}</span></div>
     <h2 class="break-words [overflow-wrap:anywhere] font-headline-sm text-headline-sm">{activeSession.mission}</h2>
-    {#if isPaused}<p aria-live="polite" class="font-body-sm text-body-sm text-on-surface-variant">{pauseMode === 'defined' ? 'Pausa restante' : 'Tempo em pausa'}: {formatDurationMinutesSeconds(pauseMode === 'defined' ? pauseRemainingSec : pauseElapsedSec)}</p>{/if}
+    {#if isPaused}<p class="font-body-sm text-body-sm text-on-surface-variant">{pauseMode === 'defined' ? 'Pausa restante' : 'Tempo em pausa'}: {formatDurationMinutesSeconds(pauseMode === 'defined' ? pauseRemainingSec : pauseElapsedSec)}</p>{/if}
     <div class="flex flex-wrap gap-2 font-label-md text-label-md">
       <button type="button" disabled={busy} class="btn-press rounded-md px-3 py-2 stamp-border hover:bg-surface-container" onclick={() => onFinish?.()}>CONCLUIR BLOCO</button>
       <button type="button" disabled={busy} class="btn-press rounded-md px-3 py-2 text-terracotta stamp-border hover:bg-surface-container" onclick={() => onInterrupt?.()}>INTERROMPER</button>
