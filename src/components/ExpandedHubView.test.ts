@@ -241,6 +241,94 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
     expect(harness.service.activeSession).not.toBeNull();
   });
 
+  it('starts, pauses and resumes focus from the clock face without leaving the hub', async () => {
+    await render();
+    expect(target.querySelector<HTMLButtonElement>('button[aria-label="Iniciar foco"]')).not.toBeNull();
+    await click('Iniciar foco');
+    expect(harness.service.activeSession).not.toBeNull();
+    expect(get(harness.windowStore)).toBe('HUB');
+    expect(target.querySelector('[data-testid="timer-display"]')?.textContent).toContain('45:00');
+    await click('Pausar foco');
+    expect(harness.service.isPaused).toBe(true);
+    expect(harness.service.pauseMode).toBe('arbitrary');
+    expect(get(harness.windowStore)).toBe('HUB');
+    expect(target.textContent).toContain('EM PAUSA');
+    await click('Retomar foco');
+    expect(harness.service.isPaused).toBe(false);
+    expect(get(harness.windowStore)).toBe('HUB');
+    expect(target.textContent).toContain('FOCO ATIVO');
+    expect((await harness.sessions.findAll())).toHaveLength(2);
+  });
+
+  it('freezes the countdown through paused ticks and resumes once from the frozen value', async () => {
+    await render(); await click('Iniciar foco');
+    const started = harness.sessionStore.getSnapshot().focusRemainingSec;
+    expect(started).toBe(2700);
+    vi.advanceTimersByTime(3000); await settle();
+    expect(harness.sessionStore.getSnapshot().focusRemainingSec).toBe(started - 3);
+    const frozen = harness.sessionStore.getSnapshot().focusRemainingSec;
+    await click('Pausar foco');
+    vi.advanceTimersByTime(5000); await settle();
+    expect(harness.sessionStore.getSnapshot().focusRemainingSec).toBe(frozen);
+    expect(harness.sessionStore.getSnapshot().pauseElapsedSec).toBe(5);
+    await click('Retomar foco');
+    vi.advanceTimersByTime(1000); await settle();
+    expect(harness.sessionStore.getSnapshot().focusRemainingSec).toBe(frozen - 1);
+    expect(harness.service.activeSession).not.toBeNull();
+  });
+
+  it('reports a failed clock command, keeps focus running and allows a retry', async () => {
+    await render(); await click('Iniciar foco');
+    vi.spyOn(harness.sessionStore, 'pauseSession').mockImplementationOnce(() => { throw new Error('pause unavailable'); });
+    await click('Pausar foco');
+    expect(target.querySelector('[role="alert"]')?.textContent).toContain('pause unavailable');
+    expect(harness.service.isPaused).toBe(false);
+    expect(button('Pausar foco').disabled).toBe(false);
+    await click('Pausar foco');
+    expect(harness.service.isPaused).toBe(true);
+  });
+
+  it('lets the native clock button own Space so the global shortcut adds no second transition', async () => {
+    await render();
+    const clock = button('Iniciar foco');
+    clock.focus();
+    space(clock); await settle();
+    expect(harness.service.activeSession).toBeNull();
+    clock.click(); await settle();
+    expect(harness.service.activeSession).not.toBeNull();
+    expect((await harness.sessions.findAll())).toHaveLength(2);
+    expect(get(harness.windowStore)).toBe('HUB');
+    const pause = button('Pausar foco');
+    space(pause); await settle();
+    expect(harness.service.isPaused).toBe(false);
+    expect(get(harness.windowStore)).toBe('HUB');
+    pause.click(); await settle();
+    expect(harness.service.isPaused).toBe(true);
+    expect(get(harness.windowStore)).toBe('HUB');
+    const resume = button('Retomar foco');
+    space(resume); await settle();
+    expect(harness.service.isPaused).toBe(true);
+    resume.click(); await settle();
+    expect(harness.service.isPaused).toBe(false);
+    expect(get(harness.windowStore)).toBe('HUB');
+    expect((await harness.sessions.findAll())).toHaveLength(2);
+  });
+
+  it('keeps the user drawer choice across clock pause and resume after a start collapses it', async () => {
+    await render(); await click('CICLOS');
+    expect(drawerIsOpen()).toBe(true);
+    await click('Iniciar foco');
+    expectDrawerClosed();
+    target.querySelector<HTMLButtonElement>('[aria-controls="hub-planning-drawer"]')!.click();
+    await settle();
+    expect(drawerIsOpen()).toBe(true);
+    await click('Pausar foco');
+    expect(drawerIsOpen()).toBe(true);
+    await click('Retomar foco');
+    expect(drawerIsOpen()).toBe(true);
+    expect(get(harness.windowStore)).toBe('HUB');
+  });
+
   it('reactively updates a target duration and unlink restores free category and 45 minutes', async () => {
     await render(); await selectTarget();
     await harness.sessions.save({ ...(await harness.sessions.findById('past'))!, actualFocusSec: 1200 });
@@ -284,10 +372,11 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
     space(); await settle();
     expect(harness.service.activeSession!.id).toBe(id);
     expect((await harness.sessions.findAll())).toHaveLength(2);
-    await click('PAUSA 10 MIN');
+    await click('Pausar foco');
     expect(harness.service.isPaused).toBe(true);
+    expect(harness.service.pauseMode).toBe('arbitrary');
     expect(target.textContent).toContain('EM PAUSA');
-    await click('RETOMAR');
+    await click('Retomar foco');
     expect(harness.service.isPaused).toBe(false);
     await click('CONCLUIR BLOCO');
     expect(harness.service.activeSession).toBeNull();

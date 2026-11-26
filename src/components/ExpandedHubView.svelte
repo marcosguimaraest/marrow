@@ -80,6 +80,9 @@
   $: sessionCategory = $categoryStore.categories.find(category => category.id === sessionCategoryId);
   $: displayCategoryName = $categoryStore.categories.find(category => category.id === (activeSession?.categoryId ?? sessionCategoryId))?.name ?? 'SEM CATEGORIA';
   $: statusLabel = activeSession ? ($sessionStore.isPaused ? 'EM PAUSA' : 'FOCO ATIVO') : 'PRONTO';
+
+  let clockState: 'ready' | 'focusing' | 'paused' = 'ready';
+  $: clockState = activeSession ? ($sessionStore.isPaused ? 'paused' : 'focusing') : 'ready';
   $: busy = loading || pending;
   $: startLabel = activeSession ? 'VOLTAR AO FOCO' : selectedTarget ? `INICIAR FOCO (${durationMin} MIN)` : 'INICIAR FOCO';
   $: activeGoals = $goalStore.goalsWithProgress.filter(({ goal, progress }) =>
@@ -168,8 +171,13 @@
     });
   }
 
-  function pauseFocus(minutes?: number) {
-    void perform(() => sessionStore.pauseSession(minutes === undefined ? { mode: 'arbitrary' } : { mode: 'defined', durationMin: minutes }));
+  function activateClock() {
+    if (sessionStore.getSnapshot().activeSession) {
+      if (sessionStore.getSnapshot().isPaused) void perform(() => sessionStore.resumeSession());
+      else void perform(() => sessionStore.pauseSession({ mode: 'arbitrary' }));
+    } else {
+      void startFocus();
+    }
   }
 
   function finishFocus() {
@@ -340,6 +348,10 @@
     <KineticClockCluster
       formattedTime={formatDurationMinutesSeconds(activeSession ? $sessionStore.focusRemainingSec : durationMin * 60)}
       modeLabel={activeSession ? statusLabel : selectedTarget ? 'TEMPO RESTANTE FIXO' : 'BLOCO PADRÃO'}
+      state={clockState}
+      disabled={busy || !initialized}
+      onActivate={activateClock}
+      sessionId={activeSession?.id}
     />
     <BrandMonument {isDrawerOpen} drawerId="hub-planning-drawer" goalsCount={activeGoals.length} onToggleDrawer={() => isDrawerOpen = !isDrawerOpen} />
     <FocusSummary
@@ -353,8 +365,6 @@
       pauseMode={$sessionStore.pauseMode}
       {busy}
       onUnlink={unlinkGoal}
-      onPause={pauseFocus}
-      onResume={() => perform(() => sessionStore.resumeSession())}
       onFinish={finishFocus}
       onInterrupt={interruptFocus}
     />
