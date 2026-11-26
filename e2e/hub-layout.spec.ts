@@ -52,9 +52,10 @@ async function scrollListToEnd(page: Page, list: Locator) {
   expect(box, 'scrollable list has a rendered rectangle').not.toBeNull();
   await page.mouse.move(box!.x + box!.width / 2, box!.y + Math.min(box!.height / 2, box!.height - 8));
   let metrics = await list.evaluate(element => ({ scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight }));
-  for (let attempt = 0; attempt < 24; attempt++) {
+  for (let attempt = 0; attempt < 260; attempt++) {
     if (metrics.scrollHeight - metrics.clientHeight - metrics.scrollTop <= 1) break;
     await page.mouse.wheel(0, 1200);
+    await page.waitForTimeout(360);
     metrics = await list.evaluate(element => ({ scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight }));
   }
   return metrics;
@@ -90,6 +91,7 @@ function expectDockStable(samples: Awaited<ReturnType<typeof sampleDockDuringTog
 
 for (const viewport of hubViewports) {
   test(`hub frame contains document and required controls at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    test.setTimeout(150000);
     await page.setViewportSize(viewport);
     await page.goto('/');
     await expect(page.locator('.hub-screen')).toBeVisible();
@@ -161,8 +163,11 @@ for (const viewport of hubViewports) {
     expect(listBox).not.toBeNull();
     await page.mouse.move(listBox!.x + listBox!.width / 2, listBox!.y + listBox!.height / 2);
     let listMetrics = { scrollTop: 0, scrollHeight: 0, clientHeight: 0 };
-    for (let attempt = 0; attempt < 20; attempt++) {
+    for (let attempt = 0; attempt < 260; attempt++) {
+      const currentBox = (await planningList.boundingBox())!;
+      await page.mouse.move(currentBox.x + 8, currentBox.y + currentBox.height / 2);
       await page.mouse.wheel(0, 1200);
+      await page.waitForTimeout(400);
       listMetrics = await planningList.evaluate(element => ({ scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight }));
       if (listMetrics.scrollHeight - listMetrics.clientHeight - listMetrics.scrollTop <= 1) break;
     }
@@ -231,6 +236,7 @@ for (const viewport of hubViewports) {
     expect(Math.abs(linkAfterWheel!.y - linkBefore!.y)).toBeLessThanOrEqual(1);
     for (let attempt = 0; attempt < 20; attempt++) {
       await page.mouse.wheel(0, 1200);
+      await page.waitForTimeout(400);
       const atBottom = await linkedGoals.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop <= 1);
       if (atBottom) break;
     }
@@ -306,6 +312,7 @@ for (const viewport of hubViewports) {
 
 for (const viewport of compactDesktopViewports) {
   test(`dense planning lists and hub bars stay reachable at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    test.setTimeout(150000);
     await page.setViewportSize(viewport);
     await page.goto('/');
     await expect(page.locator('.hub-screen')).toBeVisible();
@@ -698,3 +705,48 @@ for (const viewport of compactDesktopViewports) {
     expect(completed.sessions).toMatchObject([{ id: started.activeSession?.id, status: 'COMPLETED' }]);
   });
 }
+
+for (const viewport of [{width:1336,height:768},{width:1920,height:1080}]) {
+ test(`planning wheel snaps adjacent cards ${viewport.width}`,async({page})=>{
+  await page.setViewportSize(viewport);await page.goto('/');await seedPlanning(page,{goals:6,milestones:6,linkedGoals:0});
+  await page.getByRole('button',{name:/METAS & MARCOS/}).click();
+  const drawer=page.getByRole('region',{name:'Planejamento'});const list=drawer.locator('[role=tabpanel]');
+  for(const tab of ['METAS','MARCOS']){
+   await drawer.getByRole('tab',{name:new RegExp(tab)}).click();await page.waitForTimeout(500);
+   await list.evaluate(e=>{e.scrollTop=0;});
+   const stops=await list.evaluate(e=>{const p=parseFloat(getComputedStyle(e).paddingTop);const max=e.scrollHeight-e.clientHeight;const base=e.getBoundingClientRect().top;return [...new Set([0,max,...Array.from(e.children).map(c=>Math.max(0,Math.min(max,c.getBoundingClientRect().top-base+e.scrollTop-p)))])].sort((a,b)=>a-b);});
+   const box=(await list.boundingBox())!;await page.mouse.move(box.x+8,box.y+10);
+   const gesture=async(delta:number,destination:number)=>{await page.mouse.wheel(0,delta);await page.waitForTimeout(400);expect(Math.abs(await list.evaluate(e=>e.scrollTop)-destination)).toBeLessThanOrEqual(1);};
+   for(const stop of stops.slice(1))await gesture(1200,stop);
+   await gesture(1200,stops.at(-1)!);
+   for(const stop of stops.slice(0,-1).reverse())await gesture(-1200,stop);
+   await gesture(-1200,0);
+   await page.emulateMedia({reducedMotion:'reduce'});await gesture(1200,stops[1]);
+   await page.setViewportSize({width:viewport.width-10,height:viewport.height});await page.waitForTimeout(150);await list.evaluate(e=>{e.scrollTop=0;});
+   await gesture(-1200,0);await page.setViewportSize(viewport);
+  }
+ });
+}
+
+test('tall planning card exposes both ends before leaving for its neighbor',async({page})=>{
+ await page.goto('/');await seedPlanning(page,{goals:3,milestones:0,linkedGoals:0});await page.getByRole('button',{name:/METAS & MARCOS/}).click();
+ const list=page.getByRole('region',{name:'Planejamento'}).locator('[role=tabpanel]');await page.waitForTimeout(500);
+ const end=await list.evaluate(e=>{const card=e.children[0] as HTMLElement;card.style.minHeight=`${e.clientHeight+200}px`;return 200+parseFloat(getComputedStyle(e).paddingTop)+parseFloat(getComputedStyle(e).paddingBottom);});await page.waitForTimeout(100);
+ const box=(await list.boundingBox())!;await page.mouse.move(box.x+8,box.y+10);await page.mouse.wheel(0,1000);await page.waitForTimeout(400);
+ expect(Math.abs(await list.evaluate(e=>e.scrollTop)-end)).toBeLessThanOrEqual(1);
+ await page.mouse.wheel(0,1000);await page.waitForTimeout(400);expect(await list.evaluate(e=>e.scrollTop)).toBeGreaterThan(end);
+});
+
+
+
+
+
+test('Tab entering the planning list cancels a pending wheel snap',async({page})=>{
+ await page.goto('/');await seedPlanning(page,{goals:6,milestones:0,linkedGoals:0});
+ await page.getByRole('button',{name:/METAS & MARCOS/}).click();await page.waitForTimeout(500);
+ const drawer=page.getByRole('region',{name:'Planejamento'});const list=drawer.locator('[role=tabpanel]');
+ await drawer.locator('[data-goal-filter="CYCLE"]').focus();
+ const box=(await list.boundingBox())!;await page.mouse.move(box.x+8,box.y+10);await page.mouse.wheel(0,1200);await page.keyboard.press('Tab');await page.waitForTimeout(450);
+ const focus=await list.evaluate(e=>{const active=document.activeElement;const rect=active?.getBoundingClientRect();const area=e.getBoundingClientRect();return {inside:!!active&&e.contains(active),visible:!!rect&&rect.bottom>area.top&&rect.top<area.bottom};});
+ expect(focus.inside).toBe(true);expect(focus.visible).toBe(true);
+});

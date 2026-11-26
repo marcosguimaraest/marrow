@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { planningSnap } from './planning-scroll-action';
   import type { Category } from '../../domain/category';
   import { formatDurationHuman, type Goal, type GoalWithProgress } from '../../domain/goal';
   import type { Milestone, MilestoneWithProgress } from '../../domain/milestone';
@@ -7,6 +8,7 @@
   import MilestoneCard from './MilestoneCard.svelte';
 
   interface Props {
+    snapEnabled?: boolean;
     activeTab?: PlanningTab;
     goalFilter?: GoalFilter;
     milestoneFilter?: MilestoneFilter;
@@ -30,8 +32,9 @@
     onNewGoalForMilestone?: (milestoneId: string) => void;
   }
 
-  let { activeTab = 'METAS', goalFilter = 'ALL', milestoneFilter = 'ACTIVE', goals = [], milestones = [], categories = [], selectedGoalId = null, expandedMilestoneIds = new Set<string>(), cycleAllocatedSec = 0, availableEnergySec = 0, onSelectTab, onSelectFilter, onSelectMilestoneFilter, onNewGoal, onNewMilestone, onSelectGoal, onContextMenuGoal, onContextMenuMilestone, onToggleExpandMilestone, onNewGoalForMilestone }: Props = $props();
+  let { snapEnabled = false, activeTab = 'METAS', goalFilter = 'ALL', milestoneFilter = 'ACTIVE', goals = [], milestones = [], categories = [], selectedGoalId = null, expandedMilestoneIds = new Set<string>(), cycleAllocatedSec = 0, availableEnergySec = 0, onSelectTab, onSelectFilter, onSelectMilestoneFilter, onNewGoal, onNewMilestone, onSelectGoal, onContextMenuGoal, onContextMenuMilestone, onToggleExpandMilestone, onNewGoalForMilestone }: Props = $props();
 
+  function drawerSnap(node: HTMLElement, state: { enabled: boolean; [key: string]: unknown }) { const action = planningSnap(node, state.enabled); return { update(next: { enabled: boolean; [key: string]: unknown }) { action.update(next.enabled); }, destroy: action.destroy }; }
   const goalFilters: { id: GoalFilter; label: string }[] = [{ id: 'ALL', label: 'TODAS' }, { id: 'FIXED', label: 'FIXAS' }, { id: 'DAILY', label: 'SÓ HOJE' }, { id: 'CYCLE', label: 'CICLO' }];
   const milestoneFilters: { id: MilestoneFilter; label: string }[] = [{ id: 'ACTIVE', label: 'ATIVOS' }, { id: 'COMPLETED', label: 'CONCLUÍDOS' }, { id: 'ARCHIVED', label: 'ARQUIVADOS' }, { id: 'ALL', label: 'TODOS' }];
   const visibleGoals = $derived(goals.filter(({ goal }) => goal.isActive !== false && goal.status !== 'ARCHIVED' && goal.status !== 'ABANDONED'));
@@ -98,7 +101,7 @@
     <p class="mt-2 font-body-sm text-body-sm text-on-surface-variant">Alocação do ciclo comparada ao saldo do orçamento diário de hoje.</p>
   </div>
 
-  <div id={panelId} role="tabpanel" aria-labelledby={`${instanceId}-${activeTab}`} class="min-h-0 flex-1 space-y-3 overflow-y-auto p-1 pb-2">
+  <div use:drawerSnap={{ enabled: snapEnabled, activeTab, goalFilter, milestoneFilter, goals, milestones, expandedMilestoneIds }} id={panelId} role="tabpanel" aria-labelledby={`${instanceId}-${activeTab}`} class="min-h-0 flex-1 space-y-3 overflow-y-auto p-1 pb-2">
     {#if activeTab === 'METAS'}
       {#each filteredGoals as item (item.goal.id)}
         <GoalCard {item} categoryName={categories.find(category => category.id === item.goal.categoryId)?.name || 'GERAL'} milestoneTitle={milestones.find(({ milestone }) => milestone.id === item.goal.milestoneId)?.milestone.title} isSelected={selectedGoalId === item.goal.id} onSelect={onSelectGoal} onContextMenu={onContextMenuGoal} />

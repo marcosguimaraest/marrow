@@ -18,7 +18,7 @@ O drawer fechado permanece montado para transição, mas fica inerte, invisível
 - SC1: somente a lista de metas/marcos rola dentro do drawer; cards ricos, filtros, abas e controles de criação permanecem no lugar.
 - SC2: no milestone expandido, a lista de metas vinculadas possui sua própria região de rolagem contínua. O cabeçalho do milestone e a ação para vincular meta ficam fora dessa região.
 - SC4/SC5/SC6: o conteúdo de estatísticas, histórico ou ajustes rola dentro do corpo do HubPanel; seu título e ação Fechar ficam estacionários.
-- As regiões usam input nativo contínuo e a apresentação de scrollbar existente. Não há snapping, interceptação de roda, novo efeito de rolagem ou regra de reset de posição.
+- A SC1 do Hub aberto em desktop (mínimo 768 px) encaixa roda/trackpad vertical entre cards. Teclado, toque e scrollbar continuam nativos; SC2 e demais regiões mantêm input contínuo. O opt-in fica desligado nas demais instâncias e no catálogo. Consulte [ADR 0019](../adr/0019-desktop-planning-card-snap.md).
 - Quando o conteúdo central excede a altura disponível no desktop, essa coluna rola independentemente da lista de planejamento. Assim, o relógio, os detalhes e ações da meta ou sessão e Configurar Bloco permanecem alcançáveis. Conteúdo curto permanece centralizado.
 - ConfirmModal (SC10) e menu de contexto (SC11) mantêm sua apresentação e comportamento existentes. O layout do Hub não altera ActiveSessionView nem a rolagem do catálogo de componentes de desenvolvimento.
 
@@ -59,3 +59,14 @@ Redesign de `ActiveSessionView` e decomposição dos modais são trabalhos separ
 ## Verificação no navegador
 
 A suíte `hub` usa a fixture `hub-dense` em 1336×768 e 1920×1080. Ela verifica rolagem interna, abertura e fechamento de painéis, menus e diálogos, atalhos e restauração do foco. O Playwright complementa a cobertura de clique direito e navegação com Shift+Tab. [Comandos e fixtures](../../bombadil/README.md)
+
+## Encaixe da lista principal desktop
+
+A política headless mede raízes diretas dos cards em coordenadas de layout, sem transformações de hover, respeita padding superior/inferior e limita destinos aos extremos da lista. Eventos verticais canceláveis sem modificadores agrupam-se até 120 ms sem eventos; deltas são acumulados com sinal (16 px por linha, altura da área por página). Saldo de pelo menos 16 px seleciona um único destino adjacente; saldo menor retorna à origem. O acompanhamento visual limita-se a 48 px e 45% da distância ao vizinho.
+
+O ajuste dura 220 ms com ease-out cúbico e termina na posição exata. Novo gesto cancela o ajuste e parte da posição visível. Movimento reduzido elimina acompanhamento e aplica o destino ao terminar o gesto; ativá-lo durante o ajuste finaliza o destino. Cards altos oferecem percurso contínuo entre topo e fim, limitado por gesto; somente um próximo gesto sai para o vizinho. A entrada por baixo revela primeiro o fim.
+
+Roda na SC2 permanece nativa, inclusive encadeamento nas bordas, e cancela trabalho pendente da SC1. Input nativo por teclado/pointer/toque, fechamento, alterações de aba/filtro/lista/expansão e resize cancelam timers/frames e preservam a posição atual. O próximo gesto mede o layout atualizado. O adapter remove listeners e observadores ao desmontar.
+
+Playwright comprova input de roda no Chromium e Bombadil usa Chrome completo conforme ADR 0018. A inércia de um trackpad de precisão físico Windows ainda exige verificação manual; rajadas sintéticas não comprovam o comportamento desse dispositivo.
+Verificação final em 2026-11-25: pnpm test aprovou 49 arquivos/281 testes; pnpm check sem erros/avisos; pnpm build aprovado; MARROW_E2E_PORT=1446 pnpm test:e2e --workers=4 --output=test-results-final2 aprovou 52 testes (4.1 min). Bombadil Chrome completo aprovou Hub nos dois alvos e as três fixtures de planejamento; o driver de listas densas repete gestos independentes e Hub exige 65s. Trackpad físico permanece pendente.

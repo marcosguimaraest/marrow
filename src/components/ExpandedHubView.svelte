@@ -28,6 +28,7 @@
   let shieldEnabled = true;
   let isMuted = audioService.isMuted();
   let isDrawerOpen = false;
+  let desktopSnap = false;
   let activeTab: PlanningTab = 'METAS';
   let expandedMilestoneIds = new Set<string>();
   let panel: 'stats' | 'history' | 'setup' | null = null;
@@ -273,6 +274,7 @@
     event.preventDefault();
     void startFocus();
   }
+  onMount(() => { const query = window.matchMedia?.('(min-width: 768px)'); const update = () => { desktopSnap = query?.matches ?? false; }; update(); query?.addEventListener('change', update); return () => query?.removeEventListener('change', update); });
 </script>
 
 <svelte:window onkeydown={handleKeydown} onclick={() => closeContextMenu()} />
@@ -303,7 +305,7 @@
   <SplitPlaneLayout {isDrawerOpen}>
     {#snippet drawer()}
       <div id="hub-planning-drawer" class="h-full min-h-0 w-full">
-        <PlanningDrawer
+        <PlanningDrawer snapEnabled={isDrawerOpen && desktopSnap}
           {activeTab}
           goals={$goalStore.goalsWithProgress}
           milestones={$milestoneStore.milestonesWithProgress}

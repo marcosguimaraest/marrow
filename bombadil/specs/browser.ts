@@ -96,6 +96,8 @@ export function scenario<T extends { lastAction: Action | null; control: string 
   let before: T | null = null;
   let offered: ActionTemplate[] = [];
   let performed: ActionTemplate | null = null;
+  // Preserve the original checkpoint snapshot while repeating independent wheel gestures.
+  let scrollOfferedAt = 0;
   const reached: string[] = [];
   let failure: string | null = null;
   let steps: Step<T>[] = [];
@@ -127,9 +129,10 @@ export function scenario<T extends { lastAction: Action | null; control: string 
     }
     previous = current;
     const next = steps[index];
-    offered = current && next?.offers && !failure && !before && current.control !== `missing:${next.name}`
+    offered = current && next?.offers && !failure && (!before || (performed && typeof performed === 'object' && ('ScrollDown' in performed || 'ScrollUp' in performed) && Date.now() - scrollOfferedAt >= 450)) && current.control !== `missing:${next.name}`
       ? next.offers(current).filter((action): action is ActionTemplate => action !== null)
       : [];
+    if (offered.some(action => typeof action === 'object' && ('ScrollDown' in action || 'ScrollUp' in action))) scrollOfferedAt = Date.now();
     return {
       suite,
       required: steps.map(({ name }) => name),
