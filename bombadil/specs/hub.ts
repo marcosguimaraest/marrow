@@ -340,7 +340,7 @@ const steps: HubStep[] = [
     check: unchangedSession },
   closePanel('close-settings-after-space', 'AJUSTES', offer('closePanel')),
   { name: 'focus-noninteractive-hub-surface', offers: offer('outside'), settled: (state) => state.focusBody },
-  { name: 'idle-space-starts-exactly-one-session', offers: space, settled: (state) => state.view === 'ACTIVE_SESSION',
+  { name: 'idle-space-starts-exactly-one-session', offers: space, settled: (state) => state.view === 'HUB' && Boolean(state.active),
     check: (state, before) => Boolean(state.active) && state.recordCount === before.recordCount + 1 },
 ];
 
