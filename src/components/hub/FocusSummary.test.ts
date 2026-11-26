@@ -44,6 +44,21 @@ describe('FocusSummary (pure target and active summary)', () => {
     unmount(component);
   });
 
+  it('keeps the live pause state announcement but stops per-second pause time updates', () => {
+    const target = document.createElement('div');
+    const component = mount(FocusSummary, {
+      target,
+      props: { activeSession, categoryName: 'ESTUDO', isPaused: true, pauseMode: 'arbitrary', pauseElapsedSec: 90 },
+    });
+
+    const liveRegions = Array.from(target.querySelectorAll('[aria-live]'));
+    expect(liveRegions.map(node => node.textContent?.trim())).toEqual(['EM PAUSA']);
+
+    const pauseTime = Array.from(target.querySelectorAll('p')).find(node => node.textContent?.includes('Tempo em pausa'))!;
+    expect(pauseTime.getAttribute('aria-live')).toBeNull();
+    unmount(component);
+  });
+
   it('shows defined pause remaining time and keeps long missions readable', () => {
     const target = document.createElement('div');
     const longMission = 'Revisar todos os contratos pendentes com atenção plena e sem interrupções externas';
