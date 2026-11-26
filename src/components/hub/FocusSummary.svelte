@@ -15,27 +15,23 @@
     pauseMode?: 'defined' | 'arbitrary';
     busy?: boolean;
     onUnlink?: () => void;
+    /** @deprecated Pause now lives on the clock face; accepted temporarily for integration compatibility. */
     onPause?: (minutes?: number) => void;
+    /** @deprecated Resume now lives on the clock face; accepted temporarily for integration compatibility. */
     onResume?: () => void;
     onFinish?: () => void;
     onInterrupt?: () => void;
   }
 
-  let { target = null, milestone = null, categoryName = '', activeSession = null, isPaused = false, pauseElapsedSec = 0, pauseRemainingSec = 0, pauseMode = 'defined', busy = false, onUnlink, onPause, onResume, onFinish, onInterrupt }: Props = $props();
+  let { target = null, milestone = null, categoryName = '', activeSession = null, isPaused = false, pauseElapsedSec = 0, pauseRemainingSec = 0, pauseMode = 'defined', busy = false, onUnlink, onFinish, onInterrupt }: Props = $props();
 </script>
 
 {#if activeSession}
   <section aria-label="Controles da sessão ativa" class="summary-card mt-4 flex w-full max-w-xl flex-col gap-3 rounded-marrow bg-surface-bright p-4 stamp-border shadow-brutal-sm">
-    <div class="flex flex-wrap items-center justify-between gap-2 font-label-md text-label-md text-forest-dark"><span>{isPaused ? 'EM PAUSA' : 'FOCO ATIVO'}</span><span>{categoryName}</span></div>
+    <div class="flex flex-wrap items-center justify-between gap-2 font-label-md text-label-md text-forest-dark"><span aria-live="polite">{isPaused ? 'EM PAUSA' : 'FOCO ATIVO'}</span><span>{categoryName}</span></div>
     <h2 class="break-words [overflow-wrap:anywhere] font-headline-sm text-headline-sm">{activeSession.mission}</h2>
-    {#if isPaused}<p class="font-body-sm text-body-sm text-on-surface-variant">{pauseMode === 'defined' ? 'Pausa restante' : 'Tempo em pausa'}: {formatDurationMinutesSeconds(pauseMode === 'defined' ? pauseRemainingSec : pauseElapsedSec)}</p>{/if}
+    {#if isPaused}<p aria-live="polite" class="font-body-sm text-body-sm text-on-surface-variant">{pauseMode === 'defined' ? 'Pausa restante' : 'Tempo em pausa'}: {formatDurationMinutesSeconds(pauseMode === 'defined' ? pauseRemainingSec : pauseElapsedSec)}</p>{/if}
     <div class="flex flex-wrap gap-2 font-label-md text-label-md">
-      {#if isPaused}
-        <button type="button" disabled={busy} class="btn-press rounded-md bg-forest-dark px-3 py-2 text-surface-bright stamp-border" onclick={() => onResume?.()}>RETOMAR</button>
-      {:else}
-        {#each [5, 10, 20] as minutes}<button type="button" disabled={busy} class="btn-press rounded-md px-3 py-2 stamp-border hover:bg-surface-container" onclick={() => onPause?.(minutes)}>PAUSA {minutes} MIN</button>{/each}
-        <button type="button" disabled={busy} class="btn-press rounded-md px-3 py-2 stamp-border hover:bg-surface-container" onclick={() => onPause?.()}>PAUSA LIVRE</button>
-      {/if}
       <button type="button" disabled={busy} class="btn-press rounded-md px-3 py-2 stamp-border hover:bg-surface-container" onclick={() => onFinish?.()}>CONCLUIR BLOCO</button>
       <button type="button" disabled={busy} class="btn-press rounded-md px-3 py-2 text-terracotta stamp-border hover:bg-surface-container" onclick={() => onInterrupt?.()}>INTERROMPER</button>
     </div>

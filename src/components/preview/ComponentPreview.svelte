@@ -34,6 +34,7 @@
   let shieldEnabled = $state(true);
   let activeSession = $state<Session | null>(null);
   let pauseMinutes = $state<number | undefined>(5);
+  let sessionSequence = 0;
   let panelOpen = $state(false);
   let lastAction = $state('Pronto para experimentar os componentes.');
 
@@ -66,6 +67,7 @@
   const selectedTarget = $derived(goals.find(item => item.goal.id === selectedGoalId) ?? null);
   const categoryName = $derived(categoryFixtures.find(category => category.id === selectedCategoryId)?.name ?? 'GERAL');
   const isPaused = $derived(activeSession?.status === 'PAUSED');
+  const clockState = $derived<'ready' | 'focusing' | 'paused'>(activeSession ? (isPaused ? 'paused' : 'focusing') : 'ready');
 
   function report(action: string) { lastAction = action; }
   function toggleAudio() { isMuted = !isMuted; report(isMuted ? 'Silenciar áudio simulado' : 'Ativar áudio simulado'); }
@@ -78,7 +80,7 @@
   }
   function startSession(source?: Session) {
     activeSession = {
-      ...historySession, id: 'preview-session', actualFocusSec: 0, status: 'RUNNING',
+      ...historySession, id: `preview-session-${++sessionSequence}`, actualFocusSec: 0, status: 'RUNNING',
       mission: mission.trim() || 'Foco de demonstração', plannedDurationSec: durationMin * 60,
       categoryId: selectedCategoryId, shieldEnabled, ...source,
     };
@@ -92,6 +94,11 @@
   function resumeSession() {
     if (activeSession) activeSession = { ...activeSession, status: 'RUNNING' };
     report('Retomar foco simulado');
+  }
+  function activateClock() {
+    if (!activeSession) startSession();
+    else if (isPaused) resumeSession();
+    else pauseSession();
   }
   function endSession(action: string) { activeSession = null; report(action); }
 
@@ -140,7 +147,7 @@
   <div class="grid min-w-0 gap-6 lg:grid-cols-2">
     <section data-component="KineticClockCluster" aria-label="KineticClockCluster" class="sample">
       <h2>KineticClockCluster</h2>
-      <div class="flex justify-center"><KineticClockCluster formattedTime={formatDurationMinutesSeconds(durationMin * 60)} modeLabel={isPaused ? 'EM PAUSA' : activeSession ? 'FOCO ATIVO' : 'BLOCO PADRÃO'} /></div>
+      <div class="flex justify-center"><KineticClockCluster formattedTime={formatDurationMinutesSeconds(durationMin * 60)} modeLabel={isPaused ? 'EM PAUSA' : activeSession ? 'FOCO ATIVO' : 'BLOCO PADRÃO'} state={clockState} sessionId={activeSession?.id} onActivate={activateClock} /></div>
     </section>
     <section data-component="BrandMonument" aria-label="BrandMonument" class="sample">
       <h2>BrandMonument</h2>
@@ -164,7 +171,7 @@
     </section>
     <section data-component="FocusSummary" aria-label="FocusSummary" class="sample">
       <h2>FocusSummary</h2>
-      <FocusSummary target={selectedTarget} milestone={selectedTarget?.goal.milestoneId ? milestone : null} {categoryName} {activeSession} {isPaused} pauseMode={pauseMinutes === undefined ? 'arbitrary' : 'defined'} pauseRemainingSec={(pauseMinutes ?? 0) * 60} pauseElapsedSec={90} onUnlink={() => { selectedGoalId = null; report('Desvincular meta simulada'); }} onPause={pauseSession} onResume={resumeSession} onFinish={() => endSession('Concluir bloco simulado')} onInterrupt={() => endSession('Interromper bloco simulado')} />
+      <FocusSummary target={selectedTarget} milestone={selectedTarget?.goal.milestoneId ? milestone : null} {categoryName} {activeSession} {isPaused} pauseMode={pauseMinutes === undefined ? 'arbitrary' : 'defined'} pauseRemainingSec={(pauseMinutes ?? 0) * 60} pauseElapsedSec={90} onUnlink={() => { selectedGoalId = null; report('Desvincular meta simulada'); }} onFinish={() => endSession('Concluir bloco simulado')} onInterrupt={() => endSession('Interromper bloco simulado')} />
     </section>
     <section data-component="DailyOverview" aria-label="DailyOverview" class="sample">
       <h2>DailyOverview</h2>

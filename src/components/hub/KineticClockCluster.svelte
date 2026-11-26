@@ -2,19 +2,77 @@
   interface Props {
     formattedTime?: string;
     modeLabel?: string;
+    state?: 'ready' | 'focusing' | 'paused';
+    disabled?: boolean;
+    onActivate?: () => void;
+    sessionId?: string;
   }
 
   let {
     formattedTime = '45:00',
     modeLabel = 'BLOCO PADRÃO',
+    state = 'ready',
+    disabled = false,
+    onActivate,
+    sessionId,
   }: Props = $props();
+
+  const descriptionId = $props.id();
+
+  const actionLabels = { ready: 'Iniciar foco', focusing: 'Pausar foco', paused: 'Retomar foco' } as const;
+  const cueLabels = { ready: 'CLIQUE PARA INICIAR', focusing: 'CLIQUE PARA PAUSAR', paused: 'CLIQUE PARA RETOMAR' } as const;
+
+  let actionLabel = $derived(actionLabels[state]);
+  let cueLabel = $derived(cueLabels[state]);
+  let ringAnimationName = $derived(state === 'ready' ? 'none' : 'clock-ring-spin');
+  let ringPlayState = $derived(state === 'paused' ? 'paused' : 'running');
 </script>
 
 <div class="kinetic-clock relative w-64 h-64 md:w-80 md:h-80 flex items-center justify-center mb-6">
+  {#if onActivate}
+    <button
+      type="button"
+      class="clock-trigger"
+      aria-label={actionLabel}
+      aria-describedby={descriptionId}
+      {disabled}
+      onclick={onActivate}
+    >
+      {@render dial()}
+      <span id={descriptionId} class="sr-only">{formattedTime}, {modeLabel}</span>
+      <span class="clock-cue font-label-sm text-label-sm uppercase tracking-widest" aria-hidden="true">{cueLabel}</span>
+    </button>
+  {:else}
+    <div class="clock-trigger clock-trigger--passive">
+      {@render dial()}
+    </div>
+  {/if}
+</div>
+
+{#snippet dial()}
   <!-- Subtle Radial Calibration Circles & Kinetic Accents -->
-  <svg class="absolute inset-0 w-full h-full pointer-events-none" fill="none" viewBox="0 0 320 320">
-    <!-- Outer segmented tick circle -->
-    <circle cx="160" cy="160" opacity="0.65" r="148" stroke="currentColor" class="text-ink-black" stroke-dasharray="3 13" stroke-width="1.5"></circle>
+  <svg class="absolute inset-0 w-full h-full pointer-events-none" fill="none" viewBox="0 0 320 320" aria-hidden="true">
+    <!-- Outer segmented tick circle: the single animated ring -->
+    {#key sessionId}
+      <circle
+        data-testid="clock-outer-ring"
+        class="clock-ring text-ink-black"
+        class:clock-ring--active={state === 'focusing'}
+        class:clock-ring--paused={state === 'paused'}
+        cx="160"
+        cy="160"
+        opacity="0.65"
+        r="148"
+        stroke="currentColor"
+        stroke-dasharray="3 13"
+        stroke-width="1.5"
+        style:animation-name={ringAnimationName}
+        style:animation-duration="60s"
+        style:animation-timing-function="linear"
+        style:animation-iteration-count="infinite"
+        style:animation-play-state={ringPlayState}
+      ></circle>
+    {/key}
     <!-- Secondary forest circle -->
     <circle cx="160" cy="160" r="130" stroke="currentColor" class="text-forest-dark" stroke-dasharray="16 10 4 10" stroke-width="1.5"></circle>
     <!-- Amber Gold accent ring with dashed segments -->
@@ -35,9 +93,68 @@
       {modeLabel}
     </span>
   </div>
-</div>
+{/snippet}
 
 <style>
+  .clock-trigger {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: 9999px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .clock-trigger--passive { cursor: default; }
+
+  .clock-trigger:focus-visible {
+    outline: 2px solid var(--color-forest-dark);
+    outline-offset: 6px;
+  }
+
+  .clock-trigger:disabled { cursor: not-allowed; }
+
+  .clock-ring {
+    transform-box: view-box;
+    transform-origin: 160px 160px;
+  }
+
+  @keyframes clock-ring-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+
+  .clock-cue {
+    position: absolute;
+    bottom: 0.25rem;
+    left: 50%;
+    padding: 0.15rem 0.5rem;
+    border-radius: var(--radius-full);
+    background: var(--color-surface-bright);
+    color: var(--color-forest-dark);
+    opacity: 0;
+    pointer-events: none;
+    transform: translateX(-50%);
+    transition: opacity var(--motion-press-duration) ease;
+    white-space: nowrap;
+  }
+
+  .clock-trigger:not(:disabled):hover .clock-cue,
+  .clock-trigger:focus-visible .clock-cue {
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .clock-ring { animation: none !important; }
+    .clock-cue { transition: none; }
+  }
+
   @media (min-width: 768px) and (max-height: 850px) {
     .kinetic-clock { width: 16rem; height: 16rem; margin-bottom: 0.75rem; }
     .clock-face { width: 10rem; height: 10rem; }
