@@ -100,26 +100,64 @@ describe('ComponentPreview (isolated interactive mock state)', () => {
     expect(target.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it('runs fake start, pause, resume, finish and interrupted-history actions without services', () => {
+  it('starts, pauses and resumes focus from the clock without services', () => {
     render();
     const mission = sample('FocusSetup').querySelector<HTMLInputElement>('[id$="-focus-mission"]')!;
     mission.value = 'Inspecionar componentes';
     mission.dispatchEvent(new Event('input', { bubbles: true }));
     flushSync();
-    click('button[aria-label="INICIAR FOCO"]', sample('BottomBar'));
+
+    click('button[aria-label="Iniciar foco"]', sample('KineticClockCluster'));
     expect(sample('FocusSummary').textContent).toContain('Inspecionar componentes');
     expect(sample('FocusSummary').textContent).toContain('FOCO ATIVO');
-    click('button', sample('FocusSummary'));
+    expect(lastAction()).toContain('Iniciar foco simulado');
+
+    const control = sample('KineticClockCluster').querySelector<HTMLButtonElement>('button')!;
+    expect(control.getAttribute('aria-label')).toBe('Pausar foco');
+    control.click(); flushSync();
     expect(sample('FocusSummary').textContent).toContain('EM PAUSA');
-    expect(sample('FocusSummary').textContent).toContain('05:00');
-    click('button', sample('FocusSummary'));
+    expect(sample('FocusSummary').textContent).toContain('Tempo em pausa: 01:30');
+    expect(sample('KineticClockCluster').querySelector('button')).toBe(control);
+    expect(control.getAttribute('aria-label')).toBe('Retomar foco');
+    expect(sample('KineticClockCluster').querySelector('[data-testid="clock-outer-ring"]')!.classList.contains('clock-ring--paused')).toBe(true);
+
+    control.click(); flushSync();
     expect(sample('FocusSummary').textContent).toContain('FOCO ATIVO');
+    expect(sample('KineticClockCluster').querySelector('button')).toBe(control);
+    expect(control.getAttribute('aria-label')).toBe('Pausar foco');
+
     const finish = Array.from(sample('FocusSummary').querySelectorAll('button')).find(button => button.textContent === 'CONCLUIR BLOCO')!;
     finish.click(); flushSync();
     expect(sample('FocusSummary').querySelector('[aria-label="Controles da sessão ativa"]')).toBeNull();
+    expect(sample('KineticClockCluster').querySelector('button')!.getAttribute('aria-label')).toBe('Iniciar foco');
+
     click('button[aria-label^="Retomar:"]', sample('DailyOverview'));
     expect(sample('FocusSummary').textContent).toContain('Revisar a documentação');
     expect(lastAction()).toContain('Retomar histórico simulado');
+  });
+
+  it('restarts the outer ring for a new session but keeps it mounted through pause and resume', () => {
+    render();
+    const clock = sample('KineticClockCluster');
+    click('[data-control="session"]');
+    const firstRing = clock.querySelector('[data-testid="clock-outer-ring"]')!;
+    expect(firstRing.classList.contains('clock-ring--active')).toBe(true);
+
+    click('button[aria-label="Pausar foco"]', clock);
+    expect(clock.querySelector('[data-testid="clock-outer-ring"]')).toBe(firstRing);
+    expect(firstRing.classList.contains('clock-ring--paused')).toBe(true);
+    click('button[aria-label="Retomar foco"]', clock);
+    expect(clock.querySelector('[data-testid="clock-outer-ring"]')).toBe(firstRing);
+    expect(firstRing.classList.contains('clock-ring--active')).toBe(true);
+
+    const finish = Array.from(sample('FocusSummary').querySelectorAll('button')).find(button => button.textContent === 'CONCLUIR BLOCO')!;
+    finish.click(); flushSync();
+    expect(clock.querySelector('[data-testid="clock-outer-ring"]')).not.toBe(firstRing);
+
+    click('button[aria-label="Iniciar foco"]', clock);
+    const secondRing = clock.querySelector('[data-testid="clock-outer-ring"]')!;
+    expect(secondRing).not.toBe(firstRing);
+    expect(secondRing.classList.contains('clock-ring--active')).toBe(true);
   });
 
   it('opens the HubPanel demo on demand and closes with its button or Escape', () => {
