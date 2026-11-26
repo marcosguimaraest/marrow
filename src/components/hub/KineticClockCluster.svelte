@@ -4,6 +4,7 @@
     modeLabel?: string;
     state?: 'ready' | 'focusing' | 'paused';
     disabled?: boolean;
+    busy?: boolean;
     onActivate?: () => void;
     sessionId?: string;
   }
@@ -13,6 +14,7 @@
     modeLabel = 'BLOCO PADRÃO',
     state = 'ready',
     disabled = false,
+    busy = false,
     onActivate,
     sessionId,
   }: Props = $props();
@@ -24,6 +26,13 @@
 
   let actionLabel = $derived(actionLabels[state]);
   let cueLabel = $derived(cueLabels[state]);
+
+  // An awaited command sets busy without native disabled, so the button keeps
+  // keyboard focus; unavailable controls use native disabled. Guard both.
+  function activate() {
+    if (disabled || busy) return;
+    onActivate?.();
+  }
 </script>
 
 <div class="kinetic-clock relative w-64 h-64 md:w-80 md:h-80 flex items-center justify-center mb-6">
@@ -33,8 +42,10 @@
       class="clock-trigger"
       aria-label={actionLabel}
       aria-describedby={descriptionId}
-      {disabled}
-      onclick={onActivate}
+      class:clock-trigger--busy={busy}
+      disabled={disabled}
+      aria-disabled={busy ? 'true' : undefined}
+      onclick={activate}
     >
       {@render dial()}
       <span id={descriptionId} class="sr-only">{formattedTime}, {modeLabel}</span>
@@ -111,7 +122,8 @@
     outline-offset: 6px;
   }
 
-  .clock-trigger:disabled { cursor: not-allowed; }
+  .clock-trigger:disabled,
+  .clock-trigger--busy { cursor: not-allowed; }
 
   .clock-ring {
     transform-box: view-box;
@@ -151,8 +163,8 @@
     white-space: nowrap;
   }
 
-  .clock-trigger:not(:disabled):hover .clock-cue,
-  .clock-trigger:focus-visible .clock-cue {
+  .clock-trigger:not(:disabled):not(.clock-trigger--busy):hover .clock-cue,
+  .clock-trigger:not(.clock-trigger--busy):focus-visible .clock-cue {
     opacity: 1;
   }
 

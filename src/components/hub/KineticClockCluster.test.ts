@@ -84,12 +84,31 @@ describe('KineticClockCluster (Pure Presentational)', () => {
     expect(ring().getAttribute('style')).toBeNull();
   });
 
-  it('disables activation while the hub is uninitialized or busy', () => {
+  it('keeps native disabled while the hub is unavailable or uninitialized', () => {
     const onActivate = vi.fn();
     const el = render({ state: 'ready', disabled: true, onActivate });
 
     const control = el.querySelector('button')!;
     expect(control.disabled).toBe(true);
+    expect(control.getAttribute('aria-disabled')).toBeNull();
+    control.click();
+    expect(onActivate).not.toHaveBeenCalled();
+  });
+
+  it('guards activation yet keeps focus while an awaited command is busy', () => {
+    const onActivate = vi.fn();
+    const el = render({ state: 'focusing', sessionId: 'session-1', busy: true, onActivate });
+
+    const control = el.querySelector('button')!;
+    // aria-disabled instead of native disabled: the button still takes focus.
+    expect(control.disabled).toBe(false);
+    expect(control.getAttribute('aria-disabled')).toBe('true');
+    expect(control.getAttribute('aria-label')).toBe('Pausar foco');
+    expect(control.querySelector('.clock-cue')?.textContent).toBe('CLIQUE PARA PAUSAR');
+
+    control.focus();
+    expect(document.activeElement).toBe(control);
+
     control.click();
     expect(onActivate).not.toHaveBeenCalled();
   });
