@@ -28,8 +28,11 @@
   let cueLabel = $derived(cueLabels[state]);
 
   // An awaited command sets busy without native disabled, so the button keeps
-  // keyboard focus; unavailable controls use native disabled. Guard both.
-  function activate() {
+  // keyboard focus; unavailable controls use native disabled. Guard both, and
+  // ignore the trailing clicks of a double/triple click so one pointer
+  // sequence cannot start a block and then immediately pause it.
+  function activate(event: MouseEvent) {
+    if (event.detail > 1) return;
     if (disabled || busy) return;
     onActivate?.();
   }

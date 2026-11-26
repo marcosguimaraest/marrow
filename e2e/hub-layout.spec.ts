@@ -970,3 +970,33 @@ for (const viewport of fullscreenViewports) {
     await expect(page.locator('.hub-screen')).toBeVisible();
   });
 }
+
+for (const viewport of fullscreenViewports) {
+  test(`footer double click starts one focus session on the hub at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    await expect(page.locator('.hub-screen')).toBeVisible();
+    const footerStart = page.locator('.hub-screen > footer button[aria-label]').first();
+    await expect(footerStart).toHaveAttribute('aria-label', 'INICIAR FOCO');
+    await footerStart.dblclick({ delay: 60 });
+    await expect(page.locator('.hub-screen')).toBeVisible();
+    const after = await inspectHubSession(page);
+    expect(after.activeSession).not.toBeNull();
+    expect(after.isPaused).toBe(false);
+    expect(after.sessions).toHaveLength(1);
+  });
+
+  test(`ready clock double click starts one focus session on the hub at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    await expect(page.locator('.hub-screen')).toBeVisible();
+    const clock = page.locator('.kinetic-clock button');
+    await expect(clock).toHaveAttribute('aria-label', 'Iniciar foco');
+    await clock.dblclick({ delay: 60 });
+    await expect(page.locator('.hub-screen')).toBeVisible();
+    const after = await inspectHubSession(page);
+    expect(after.activeSession).not.toBeNull();
+    expect(after.isPaused).toBe(false);
+    expect(after.sessions).toHaveLength(1);
+  });
+}

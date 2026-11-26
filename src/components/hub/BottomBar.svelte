@@ -36,7 +36,12 @@
       <button
         type="button"
         class="group btn-press flex items-center justify-center gap-3 bg-forest-dark text-on-primary px-6 py-3.5 rounded-marrow border border-ink-black shadow-brutal-sm hover:bg-forest-container transition-all cursor-pointer"
-        onclick={() => onStartFocus?.()}
+        onclick={(event) => {
+          // Ignore the trailing clicks of a multi-click pointer sequence so a
+          // double click starts one block instead of also opening concentration.
+          if (event.detail > 1) return;
+          onStartFocus?.();
+        }}
         {disabled}
         aria-label={startLabel}
       >
