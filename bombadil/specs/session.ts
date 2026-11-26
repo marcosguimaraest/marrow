@@ -24,6 +24,7 @@ const surface = extract(({ document, window, lastAction }) => {
   const button = (name: string, root: ParentNode = document) => click(findButton(root, name));
   const start = document.querySelector('button[aria-label^="INICIAR FOCO"]');
   const back = document.querySelector('button[aria-label="VOLTAR AO FOCO"]');
+  const clockPause = document.querySelector('button[aria-label="Pausar foco"]');
   return {
     snapshot,
     lastAction,
@@ -41,7 +42,7 @@ const surface = extract(({ document, window, lastAction }) => {
       hub: button('HUB INICIAL'),
       concentration: click(back, true),
       definedPauses: ['+5m Café', '+10m Respirar', '+15m Alongar', 'PAUSAR SESSÃO'].map((name) => button(name)),
-      freePause: hubControls && button('PAUSA LIVRE', hubControls),
+      freePause: click(clockPause),
       concentrationResume: button('RETOMAR FOCO'),
       history: button('HISTÓRICO'),
       closeHistory: history && button('Fechar painel', history),
@@ -147,7 +148,7 @@ function resumeHistory(id: string, minimum: number): SessionStep {
   return {
     name: 'resume-history',
     offers: offer('historyResume'),
-    settled: (state) => concentrating(state) && running(state, id),
+    settled: (state) => onHub(state) && !state.history && running(state, id),
     check: (state, before) => {
       const former = committed(before, id);
       const resumed = committed(state, id);
@@ -167,15 +168,10 @@ const historyOpen: SessionStep = {
 const sessionSteps: SessionStep[] = [
   {
     name: 'start-with-double-activation', offers: offer('start'),
-    settled: (state) => concentrating(state) && running(state),
+    settled: (state) => onHub(state) && running(state),
     check: (state, before) => !active(before)
       && state.snapshot.persistedSessions.length === before.snapshot.persistedSessions.length + 1
-      && !historyRow(state, active(state)?.id),
-  },
-  {
-    name: 'navigate-to-hub', offers: offer('hub'),
-    settled: (state) => onHub(state) && state.hubControls,
-    check: (state, before) => sameActive(state, before) && !state.actions.start && Boolean(state.actions.concentration),
+      && state.hubControls && !historyRow(state, active(state)?.id),
   },
   {
     name: 'block-history-resume-while-active', offers: offer('history'),
@@ -241,6 +237,7 @@ const sessionSteps: SessionStep[] = [
   historyOpen,
   resumeHistory(oldSession, 600),
   focusTick('resumed-history-focus-ticks'),
+  { name: 'hub-to-concentration-after-history-resume', offers: offer('concentration'), settled: concentrating, check: sameActive },
   {
     name: 'pause-before-early-finish', offers: (state) => state.actions.definedPauses,
     settled: paused('defined'), check: sameActive,

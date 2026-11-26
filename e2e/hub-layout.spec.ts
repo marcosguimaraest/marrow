@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { centerScrollMetrics, compactDesktopViewports, frameGeometry, hubViewports, inspectHubSession, longTargetCopy, scrollCenterToEdge, seedLongTarget, seedPanelContent, seedPlanning } from './helpers/hub-fixtures';
+import { centerScrollMetrics, compactDesktopViewports, frameGeometry, fullscreenViewports, hubViewports, inspectHubSession, longTargetCopy, scrollCenterToEdge, seedLongTarget, seedPanelContent, seedPlanning } from './helpers/hub-fixtures';
 
 async function hubBars(page: Page) {
   return page.evaluate(() => {
@@ -87,6 +87,19 @@ function expectDockStable(samples: Awaited<ReturnType<typeof sampleDockDuringTog
   for (const edge of ['top', 'left', 'right', 'bottom'] as const) {
     expect(Math.max(...samples.map(sample => sample[edge])) - Math.min(...samples.map(sample => sample[edge]))).toBeLessThanOrEqual(1);
   }
+}
+
+async function ringStyle(page: Page) {
+  return page.getByTestId('clock-outer-ring').evaluate(element => {
+    const style = getComputedStyle(element);
+    return {
+      transform: style.transform,
+      animationName: style.animationName,
+      duration: style.animationDuration,
+      timing: style.animationTimingFunction,
+      playState: style.animationPlayState,
+    };
+  });
 }
 
 for (const viewport of hubViewports) {
@@ -454,14 +467,48 @@ for (const viewport of hubViewports) {
     await expect(planning.locator('[data-goal-filter="CYCLE"]')).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: /OCULTAR METAS & MARCOS/ }).click();
 
-    await page.getByRole('button', { name: 'INICIAR FOCO' }).click();
-    await expect(page.locator('.hub-screen')).toHaveCount(0);
+    const ring = page.getByTestId('clock-outer-ring');
+    const clockStart = page.getByRole('button', { name: 'Iniciar foco', exact: true });
+    await clockStart.focus();
+    await expect(clockStart).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.hub-screen')).toBeVisible();
     const firstRun = await inspectHubSession(page);
+    expect(firstRun.activeSession?.mission).toBe('Manter estado entre painel e foco');
     expect(firstRun.activeSession?.id).toBeTruthy();
     expect(firstRun.sessions).toHaveLength(1);
-    await page.getByRole('button', { name: /HUB INICIAL/ }).click();
+
+    const reducedRing = await ring.evaluate(element => {
+      const style = getComputedStyle(element);
+      return { animationName: style.animationName, duration: style.animationDuration, transform: style.transform };
+    });
+    expect(reducedRing.animationName === 'none' || reducedRing.duration === '0s').toBe(true);
+    await page.waitForTimeout(700);
+    expect(await ring.evaluate(element => getComputedStyle(element).transform)).toBe(reducedRing.transform);
+    await expect(page.getByText('FOCO ATIVO', { exact: true }).first()).toBeVisible();
+
+    const clockPause = page.getByRole('button', { name: 'Pausar foco', exact: true });
+    await clockPause.focus();
+    await page.keyboard.press('Space');
+    const pausedOnHub = await inspectHubSession(page);
+    expect(pausedOnHub.isPaused).toBe(true);
+    expect(pausedOnHub.activeSession?.id).toBe(firstRun.activeSession?.id);
+    expect(pausedOnHub.sessions).toHaveLength(1);
+    await expect(page.getByText('EM PAUSA', { exact: true }).first()).toBeVisible();
+    expect(await ring.evaluate(element => getComputedStyle(element).transform)).toBe(reducedRing.transform);
+
+    const clockResume = page.getByRole('button', { name: 'Retomar foco', exact: true });
+    await clockResume.focus();
+    await page.keyboard.press('Space');
+    const resumedOnHub = await inspectHubSession(page);
+    expect(resumedOnHub.isPaused).toBe(false);
+    expect(resumedOnHub.activeSession?.id).toBe(firstRun.activeSession?.id);
+    expect(resumedOnHub.sessions).toHaveLength(1);
     await expect(page.locator('.hub-screen')).toBeVisible();
+    expect(await ring.evaluate(element => getComputedStyle(element).transform)).toBe(reducedRing.transform);
+
     await page.getByRole('button', { name: 'VOLTAR AO FOCO' }).click();
+    await expect(page.locator('.hub-screen')).toHaveCount(0);
     const returned = await inspectHubSession(page);
     expect(returned.activeSession?.id).toBe(firstRun.activeSession?.id);
     expect(returned.sessions).toHaveLength(1);
@@ -472,8 +519,9 @@ for (const viewport of hubViewports) {
     expect(paused.activeSession?.id).toBe(firstRun.activeSession?.id);
     expect(paused.sessions).toHaveLength(1);
     await page.getByRole('button', { name: /HUB INICIAL/ }).click();
+    await expect(page.locator('.hub-screen')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Retomar foco', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'VOLTAR AO FOCO' }).click();
-    expect((await inspectHubSession(page)).isPaused).toBe(true);
     await page.getByRole('button', { name: 'RETOMAR FOCO' }).click();
     const resumed = await inspectHubSession(page);
     expect(resumed.isPaused).toBe(false);
@@ -612,11 +660,13 @@ for (const viewport of compactDesktopViewports) {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.getByRole('button', { name: /INICIAR FOCO/ }).click();
-    await expect(page.locator('.hub-screen')).toHaveCount(0);
+    await expect(page.locator('.hub-screen')).toBeVisible();
     const started = await inspectHubSession(page);
     expect(started.activeSession?.mission).toBe(longMission);
     expect(started.sessions).toHaveLength(1);
 
+    await page.getByRole('button', { name: 'VOLTAR AO FOCO' }).click();
+    await expect(page.locator('.hub-screen')).toHaveCount(0);
     await page.getByRole('button', { name: /HUB INICIAL/ }).click();
     await expect(page.locator('.hub-screen')).toBeVisible();
     const summary = page.getByRole('region', { name: 'Controles da sessão ativa' });
@@ -625,24 +675,24 @@ for (const viewport of compactDesktopViewports) {
     await expect(page.getByRole('button', { name: /METAS & MARCOS/ })).toBeInViewport();
     expect(await wheelCenterUntilHittable(page, summary.getByRole('heading', { name: longMission })), 'long mission is reachable in the session summary').not.toBeNull();
     expect(await wheelCenterUntilHittable(page, summary.getByText('FOCO ATIVO')), 'session status is reachable').not.toBeNull();
-    for (const name of ['PAUSA 5 MIN', 'PAUSA 10 MIN', 'PAUSA 20 MIN', 'PAUSA LIVRE', 'CONCLUIR BLOCO', 'INTERROMPER']) {
+    for (const name of ['CONCLUIR BLOCO', 'INTERROMPER']) {
       expect(await wheelCenterUntilHittable(page, summary.getByRole('button', { name })), `${name} is reachable`).not.toBeNull();
     }
     expect(await wheelCenterUntilHittable(page, page.getByRole('button', { name: 'CONFIGURAR BLOCO' })), 'block setup action is reachable').not.toBeNull();
 
-    const pausePoint = await wheelCenterUntilHittable(page, summary.getByRole('button', { name: 'PAUSA 5 MIN' }));
+    const pausePoint = await wheelCenterUntilHittable(page, page.getByRole('button', { name: 'Pausar foco', exact: true }));
     expect(pausePoint).not.toBeNull();
     await page.mouse.click(pausePoint!.x, pausePoint!.y);
-    await expect(summary.getByText('EM PAUSA')).toBeVisible();
+    await expect(summary.getByText('EM PAUSA', { exact: true })).toBeVisible();
     const paused = await inspectHubSession(page);
     expect(paused.isPaused).toBe(true);
     expect(paused.activeSession?.id).toBe(started.activeSession?.id);
     expect(paused.sessions).toHaveLength(1);
 
-    const resumePoint = await wheelCenterUntilHittable(page, summary.getByRole('button', { name: 'RETOMAR' }));
+    const resumePoint = await wheelCenterUntilHittable(page, page.getByRole('button', { name: 'Retomar foco', exact: true }));
     expect(resumePoint).not.toBeNull();
     await page.mouse.click(resumePoint!.x, resumePoint!.y);
-    await expect(summary.getByText('FOCO ATIVO')).toBeVisible();
+    await expect(summary.getByText('FOCO ATIVO', { exact: true })).toBeVisible();
     const resumed = await inspectHubSession(page);
     expect(resumed.isPaused).toBe(false);
     expect(resumed.activeSession?.id).toBe(started.activeSession?.id);
@@ -690,11 +740,11 @@ for (const viewport of compactDesktopViewports) {
     expect(geometry.document.scrollY).toBeLessThanOrEqual(1);
     expect((await inspectHubSession(page)).activeSession?.id).toBe(started.activeSession?.id);
 
-    const freePause = await wheelCenterUntilHittable(page, summary.getByRole('button', { name: 'PAUSA LIVRE' }));
+    const freePause = await wheelCenterUntilHittable(page, page.getByRole('button', { name: 'Pausar foco', exact: true }));
     expect(freePause).not.toBeNull();
     await page.mouse.click(freePause!.x, freePause!.y);
     expect(await wheelCenterUntilHittable(page, summary.getByText(/Tempo em pausa/))).not.toBeNull();
-    expect(await wheelCenterUntilHittable(page, summary.getByRole('button', { name: 'RETOMAR' }))).not.toBeNull();
+    expect(await wheelCenterUntilHittable(page, page.getByRole('button', { name: 'Retomar foco', exact: true }))).not.toBeNull();
     expect(await wheelCenterUntilHittable(page, interrupt)).not.toBeNull();
     const pausedFinish = await wheelCenterUntilHittable(page, finish);
     expect(pausedFinish).not.toBeNull();
@@ -750,3 +800,108 @@ test('Tab entering the planning list cancels a pending wheel snap',async({page})
  const focus=await list.evaluate(e=>{const active=document.activeElement;const rect=active?.getBoundingClientRect();const area=e.getBoundingClientRect();return {inside:!!active&&e.contains(active),visible:!!rect&&rect.bottom>area.top&&rect.top<area.bottom};});
  expect(focus.inside).toBe(true);expect(focus.visible).toBe(true);
 });
+
+for (const viewport of hubViewports) {
+  test(`clock start collapses and reopens the planning drawer at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/');
+    await expect(page.locator('.hub-screen')).toBeVisible();
+    await seedLongTarget(page, { goals: 4 });
+
+    const drawer = page.locator('aside[aria-label="Painel de Metas e Marcos"]');
+    await page.getByRole('button', { name: /METAS & MARCOS/ }).click();
+    await expect(drawer).toHaveAttribute('aria-hidden', 'false');
+    const goalCard = page.getByRole('region', { name: 'Planejamento' }).locator('[data-goal-id="browser-long-goal"]');
+    await goalCard.scrollIntoViewIfNeeded();
+    await goalCard.locator('[role="button"]').click();
+    await expect(page.getByRole('region', { name: 'Compromisso alvo' })).toBeVisible();
+
+    const clockStart = page.getByRole('button', { name: 'Iniciar foco', exact: true });
+    await clockStart.focus();
+    await expect(clockStart).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(page.locator('.hub-screen')).toBeVisible();
+    const started = await inspectHubSession(page);
+    expect(started.activeSession?.goalId).toBe('browser-long-goal');
+    expect(started.sessions).toHaveLength(1);
+    await expect(drawer).toHaveAttribute('aria-hidden', 'true');
+    expect(await drawer.evaluate(element => (element as HTMLElement).inert)).toBe(true);
+
+    const toggle = page.getByRole('button', { name: /METAS & MARCOS/ });
+    await expect(toggle).toBeVisible();
+    await toggle.click();
+    await expect(drawer).toHaveAttribute('aria-hidden', 'false');
+
+    const clockPause = page.getByRole('button', { name: 'Pausar foco', exact: true });
+    await clockPause.focus();
+    await page.keyboard.press('Space');
+    await expect(page.getByText('EM PAUSA', { exact: true }).first()).toBeVisible();
+    await expect(drawer).toHaveAttribute('aria-hidden', 'false');
+    const paused = await inspectHubSession(page);
+    expect(paused.isPaused).toBe(true);
+    expect(paused.activeSession?.id).toBe(started.activeSession?.id);
+    expect(paused.sessions).toHaveLength(1);
+
+    const clockResume = page.getByRole('button', { name: 'Retomar foco', exact: true });
+    await clockResume.focus();
+    await page.keyboard.press('Space');
+    await expect(page.getByText('FOCO ATIVO', { exact: true }).first()).toBeVisible();
+    await expect(drawer).toHaveAttribute('aria-hidden', 'false');
+    const resumed = await inspectHubSession(page);
+    expect(resumed.isPaused).toBe(false);
+    expect(resumed.activeSession?.id).toBe(started.activeSession?.id);
+    expect(resumed.sessions).toHaveLength(1);
+    await expect(page.locator('.hub-screen')).toBeVisible();
+  });
+}
+
+for (const viewport of fullscreenViewports) {
+  test(`outer clock ring turns and freezes through pause and resume at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto('/');
+    await expect(page.locator('.hub-screen')).toBeVisible();
+
+    const ring = page.getByTestId('clock-outer-ring');
+    const ready = await ringStyle(page);
+    expect(ready.transform).toBe('none');
+    expect(ready.animationName === 'none' || ready.duration === '0s').toBe(true);
+
+    const clockStart = page.getByRole('button', { name: 'Iniciar foco', exact: true });
+    await clockStart.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('FOCO ATIVO', { exact: true }).first()).toBeVisible();
+    expect((await inspectHubSession(page)).activeSession).not.toBeNull();
+
+    const running = await ring.evaluate(element => element.getAnimations().map(animation => ({
+      name: animation.animationName,
+      playState: animation.playState,
+      duration: animation.effect instanceof KeyframeEffect ? animation.effect.getTiming().duration : null,
+    })));
+    expect(running.length).toBeGreaterThan(0);
+    expect(running.some(animation => animation.playState === 'running')).toBe(true);
+    expect(running.some(animation => animation.duration === 60_000)).toBe(true);
+
+    const firstFrame = await ring.evaluate(element => getComputedStyle(element).transform);
+    await page.waitForTimeout(800);
+    const secondFrame = await ring.evaluate(element => getComputedStyle(element).transform);
+    expect(secondFrame).not.toBe(firstFrame);
+
+    const clockPause = page.getByRole('button', { name: 'Pausar foco', exact: true });
+    await clockPause.focus();
+    await page.keyboard.press('Space');
+    await expect(page.getByText('EM PAUSA', { exact: true }).first()).toBeVisible();
+    expect((await ringStyle(page)).playState).toBe('paused');
+    const frozen = await ring.evaluate(element => getComputedStyle(element).transform);
+    await page.waitForTimeout(700);
+    expect(await ring.evaluate(element => getComputedStyle(element).transform)).toBe(frozen);
+
+    const clockResume = page.getByRole('button', { name: 'Retomar foco', exact: true });
+    await clockResume.focus();
+    await page.keyboard.press('Space');
+    await expect(page.getByText('FOCO ATIVO', { exact: true }).first()).toBeVisible();
+    await page.waitForTimeout(800);
+    expect(await ring.evaluate(element => getComputedStyle(element).transform)).not.toBe(frozen);
+    await expect(page.locator('.hub-screen')).toBeVisible();
+  });
+}
