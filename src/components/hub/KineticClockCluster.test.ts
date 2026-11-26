@@ -46,7 +46,7 @@ describe('KineticClockCluster (Pure Presentational)', () => {
     expect(el.querySelector('button')).toBeNull();
     expect(ring().classList.contains('clock-ring--active')).toBe(false);
     expect(ring().classList.contains('clock-ring--paused')).toBe(false);
-    expect(ring().style.animationName).toBe('none');
+    expect(ring().getAttribute('style')).toBeNull();
   });
 
   it('uses a native button named Iniciar foco in the ready state', () => {
@@ -69,6 +69,7 @@ describe('KineticClockCluster (Pure Presentational)', () => {
     expect(control.getAttribute('aria-label')).toBe('Pausar foco');
     expect(ring().classList.contains('clock-ring--active')).toBe(true);
     expect(ring().classList.contains('clock-ring--paused')).toBe(false);
+    expect(ring().getAttribute('style')).toBeNull();
     control.click();
     expect(onActivate).toHaveBeenCalledOnce();
   });
@@ -80,7 +81,7 @@ describe('KineticClockCluster (Pure Presentational)', () => {
     expect(el.querySelector('button')!.getAttribute('aria-label')).toBe('Retomar foco');
     expect(ring().classList.contains('clock-ring--paused')).toBe(true);
     expect(ring().classList.contains('clock-ring--active')).toBe(false);
-    expect(ring().style.animationPlayState).toBe('paused');
+    expect(ring().getAttribute('style')).toBeNull();
   });
 
   it('disables activation while the hub is uninitialized or busy', () => {
@@ -109,15 +110,19 @@ describe('KineticClockCluster (Pure Presentational)', () => {
     expect(document.getElementById(descriptionId)?.textContent).toContain('FOCO ATIVO');
   });
 
-  it('defines a linear 60-second clockwise rotation that pauses and respects reduced motion', () => {
+  it('drives the spin through a shared component class that pauses and respects reduced motion', () => {
     render({ state: 'focusing', sessionId: 'session-1', onActivate: vi.fn() });
 
-    const style = ring().style;
-    expect(style.animationName).toBe('clock-ring-spin');
-    expect(style.animationDuration).toBe('60s');
-    expect(style.animationTimingFunction).toBe('linear');
-    expect(style.animationIterationCount).toBe('infinite');
-    expect(style.animationPlayState).toBe('running');
+    // The animation lives in CSS so Svelte scopes animation-name with the
+    // keyframes; the element only carries the state class, never inline names.
+    expect(ring().classList.contains('clock-ring--active')).toBe(true);
+    expect(ring().getAttribute('style')).toBeNull();
+
+    expect(clockSource).toMatch(/\.clock-ring--active,\s*\.clock-ring--paused\s*\{[\s\S]*animation-name:\s*clock-ring-spin/);
+    expect(clockSource).toMatch(/animation-duration:\s*60s/);
+    expect(clockSource).toMatch(/animation-timing-function:\s*linear/);
+    expect(clockSource).toMatch(/animation-iteration-count:\s*infinite/);
+    expect(clockSource).toMatch(/\.clock-ring--paused\s*\{\s*animation-play-state:\s*paused/);
 
     expect(clockSource).toMatch(/@keyframes clock-ring-spin[\s\S]*rotate\(360deg\)/);
     expect(clockSource).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*animation: none !important/);

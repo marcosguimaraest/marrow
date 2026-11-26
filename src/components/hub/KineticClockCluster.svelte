@@ -24,8 +24,6 @@
 
   let actionLabel = $derived(actionLabels[state]);
   let cueLabel = $derived(cueLabels[state]);
-  let ringAnimationName = $derived(state === 'ready' ? 'none' : 'clock-ring-spin');
-  let ringPlayState = $derived(state === 'paused' ? 'paused' : 'running');
 </script>
 
 <div class="kinetic-clock relative w-64 h-64 md:w-80 md:h-80 flex items-center justify-center mb-6">
@@ -66,11 +64,6 @@
         stroke="currentColor"
         stroke-dasharray="3 13"
         stroke-width="1.5"
-        style:animation-name={ringAnimationName}
-        style:animation-duration="60s"
-        style:animation-timing-function="linear"
-        style:animation-iteration-count="infinite"
-        style:animation-play-state={ringPlayState}
       ></circle>
     {/key}
     <!-- Secondary forest circle -->
@@ -124,6 +117,19 @@
     transform-box: view-box;
     transform-origin: 160px 160px;
   }
+
+  /* Shared by the focusing and paused classes so Svelte can scope the
+     animation-name alongside the keyframes; only play-state varies. */
+  .clock-ring--active,
+  .clock-ring--paused {
+    animation-name: clock-ring-spin;
+    animation-duration: 60s;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+    animation-play-state: running;
+  }
+
+  .clock-ring--paused { animation-play-state: paused; }
 
   @keyframes clock-ring-spin {
     from { transform: rotate(0deg); }
