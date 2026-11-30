@@ -116,7 +116,8 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
 
   it('counts a fixed daily goal completed yesterday consistently with the drawer today', async () => {
     const previousDate = new Date(); previousDate.setDate(previousDate.getDate() - 1);
-    await harness.goals.updateStatus('goal_seed_1', 'COMPLETED', `${getLocalDateString(previousDate)}T12:00:00.000Z`);
+    previousDate.setHours(12, 0, 0, 0); // Civil noon of the previous local day, in host time.
+    await harness.goals.updateStatus('goal_seed_1', 'COMPLETED', previousDate.toISOString());
     await render();
     const recurring = get(harness.goalStore).goalsWithProgress.find(item => item.goal.id === 'goal_seed_1')!;
     expect(recurring.goal.status).toBe('COMPLETED');

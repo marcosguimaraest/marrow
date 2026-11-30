@@ -73,7 +73,9 @@ CREATE INDEX IF NOT EXISTS idx_sessions_goal_id ON sessions (goal_id);
    - Quando uma sessão é iniciada vinculada a um `goal_id`, os segundos focados entram no acumulado histórico da meta. Metas `CYCLE` avaliam todas as sessões ligadas ao `goal_id` em qualquer dia; `FIXED_DAILY` e `DAILY` avaliam o dia consultado ou a data atribuída, sem apagar o histórico.
 5. **Fuso Horário e Particionamento por Data Local:**
    - A data do dia corrente (`date`) utiliza estritamente o calendário do fuso horário local do sistema (`getLocalDateString`), virando o dia apenas às 00:00 locais.
-   - O repositório SQLite executa conciliação automática (`reconcileDates`) na inicialização para alinhar registros legados.
+   - A partição salva é a fonte de verdade: reiniciar o aplicativo ou mudar o fuso da máquina **não** recalcula a data de uma sessão já gravada. Assim, o esforço de uma meta `DAILY`/`FIXED_DAILY` na data atribuída continua válido após viagem/reabertura.
+   - A conciliação (`reconcileDates`) é uma migração única, marcada em `marrow_migrations` (SQLite) ou em chave própria do `localStorage` (fallback). Só são corrigidos, uma vez, registros que ainda carregam a assinatura do bug antigo: `date` igual ao dia UTC de `started_at` e diferente do dia civil local. Depois do marcador, nenhuma data é reescrita.
+   - Limite intencional: o fuso original de um registro legado arbitrário não é recuperável. A migração usa o fuso da máquina no momento em que roda; se o usuário já trocou de fuso antes da primeira execução desta versão, um registro ambíguo (cuja data antiga coincidia com o dia UTC) pode ser atribuído ao fuso atual. `actual_focus_sec`, status e demais campos são sempre preservados.
 6. **Conclusão de Bloco & Retorno ao Hub Inicial:**
    - Ao esgotar o tempo planejado (`plannedDurationSec`), a sessão é automaticamente persistida como `COMPLETED` com `actualFocusSec = plannedDurationSec`.
    - O aplicativo toca o feedback sonoro de conclusão, emite notificação nativa Windows Toast, recalcula as estatísticas diárias e metas, e transita a janela automaticamente de volta ao Hub Inicial (`HUB`).

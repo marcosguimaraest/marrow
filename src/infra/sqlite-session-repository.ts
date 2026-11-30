@@ -3,6 +3,38 @@ import type { ISessionRepository } from '../domain/session-repository';
 import { CREATE_SESSIONS_TABLE_SQL } from './sqlite-schema';
 import { getLocalDateString } from '../domain/date-utils';
 
+/**
+ * Chave da migração única que separa as partições locais confiáveis das datas
+ * legadas gravadas em UTC. Uma vez aplicada, nenhuma sessão volta a ter a data
+ * recalculada no fuso corrente — inclusive após viagens/mudança de fuso.
+ */
+const SESSION_DATE_MIGRATION_KEY = 'sessions.local-date-partitions.v1';
+const FALLBACK_DATE_MIGRATION_STORAGE_KEY = 'marrow_sessions_date_partition_migration_v1';
+
+const CREATE_SESSION_MIGRATIONS_TABLE_SQL = `
+CREATE TABLE IF NOT EXISTS marrow_migrations (
+  key TEXT PRIMARY KEY,
+  applied_at TEXT NOT NULL
+);`;
+
+/**
+ * A versão anterior gravava sempre a data civil de UTC. Só um registro que
+ * ainda carrega exatamente essa assinatura (date === dia UTC) pode ser
+ * atribuído ao bug antigo. Registros locais corretos já divergem do dia UTC e
+ * nunca devem ser recalculados.
+ */
+function deriveLegacyReconciledDate(storedDate: string, startedAt: string): string | null {
+  if (!startedAt) return null;
+  const started = new Date(startedAt);
+  if (Number.isNaN(started.getTime())) return null;
+
+  const utcDate = started.toISOString().slice(0, 10);
+  if (storedDate !== utcDate) return null;
+
+  const localDate = getLocalDateString(started);
+  return localDate === storedDate ? null : localDate;
+}
+
 interface SqliteRow {
   id: string;
   mission: string;
@@ -25,6 +57,7 @@ export class SqliteSessionRepository implements ISessionRepository {
   private dbPromise: Promise<any> | null = null;
   private isTauri: boolean = false;
   private memoryFallback: Map<string, Session> = new Map();
+  private fallbackDateMigrationApplied = false;
 
   constructor(private readonly openDatabase?: () => Promise<any>) {
     this.isTauri = !!openDatabase || (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window);
@@ -225,19 +258,36 @@ export class SqliteSessionRepository implements ISessionRepository {
   }
 
   /**
-   * Concilia sessões onde a data foi incorretamente salva como UTC (virando o dia às 21h em fusos como UTC-3),
-   * alinhando o campo date com o fuso local correspondente ao started_at.
+   * Migração única das datas legadas gravadas em UTC (ADR 0004).
+   *
+   * Sessões novas já nascem com a partição civil local correta e não são
+   * tocadas. Só registros que ainda têm a assinatura do bug antigo
+   * (`date === dia UTC` e dia local diferente) são corrigidos uma vez. Depois
+   * disso a migração é marcada como aplicada e nenhum restart/mudança de fuso
+   * volta a recalcular as datas.
+   *
+   * Limite intencional: o fuso original de um registro legado arbitrário não é
+   * recuperável. A correção usa o fuso da máquina no momento da migração; se o
+   * usuário já tiver trocado de fuso antes da primeira execução desta versão,
+   * registros ambíguos (cuja data antiga coincidia com o dia UTC) podem ser
+   * atribuídos ao fuso atual. Histórico de foco nunca é descartado.
    */
   async reconcileDates(db?: any): Promise<number> {
     if (db) {
+      await db.execute(CREATE_SESSION_MIGRATIONS_TABLE_SQL);
+      const marker: Array<{ key: string }> = await db.select(
+        'SELECT key FROM marrow_migrations WHERE key = $1 LIMIT 1',
+        [SESSION_DATE_MIGRATION_KEY]
+      );
+      if (marker && marker.length > 0) return 0;
+
       const rows: Array<{ id: string; started_at: string; date: string }> = await db.select(
         'SELECT id, started_at, date FROM sessions'
       );
       let updatedCount = 0;
       for (const row of rows) {
-        if (!row.started_at) continue;
-        const expectedLocalDate = getLocalDateString(new Date(row.started_at));
-        if (row.date !== expectedLocalDate) {
+        const expectedLocalDate = deriveLegacyReconciledDate(row.date, row.started_at);
+        if (expectedLocalDate) {
           await db.execute('UPDATE sessions SET date = $1 WHERE id = $2', [
             expectedLocalDate,
             row.id,
@@ -245,24 +295,49 @@ export class SqliteSessionRepository implements ISessionRepository {
           updatedCount++;
         }
       }
+      await db.execute(
+        'INSERT OR IGNORE INTO marrow_migrations (key, applied_at) VALUES ($1, $2)',
+        [SESSION_DATE_MIGRATION_KEY, new Date().toISOString()]
+      );
       return updatedCount;
     }
 
-    let updatedCount = 0;
     this.loadFromLocalStorage();
+    if (this.isFallbackDateMigrationApplied()) return 0;
+
+    let updatedCount = 0;
     for (const [id, session] of this.memoryFallback.entries()) {
-      if (!session.startedAt) continue;
-      const expectedLocalDate = getLocalDateString(new Date(session.startedAt));
-      if (session.date !== expectedLocalDate) {
-        session.date = expectedLocalDate;
-        this.memoryFallback.set(id, { ...session });
+      const expectedLocalDate = deriveLegacyReconciledDate(session.date, session.startedAt);
+      if (expectedLocalDate) {
+        this.memoryFallback.set(id, { ...session, date: expectedLocalDate });
         updatedCount++;
       }
     }
     if (updatedCount > 0) {
       this.saveToLocalStorage();
     }
+    this.markFallbackDateMigrationApplied();
     return updatedCount;
+  }
+
+  private isFallbackDateMigrationApplied(): boolean {
+    if (this.fallbackDateMigrationApplied) return true;
+    if (typeof localStorage === 'undefined') return false;
+    try {
+      return localStorage.getItem(FALLBACK_DATE_MIGRATION_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  private markFallbackDateMigrationApplied(): void {
+    this.fallbackDateMigrationApplied = true;
+    if (typeof localStorage === 'undefined') return;
+    try {
+      localStorage.setItem(FALLBACK_DATE_MIGRATION_STORAGE_KEY, '1');
+    } catch {
+      // ignore
+    }
   }
 
   private mapRowToSession(row: SqliteRow): Session {
