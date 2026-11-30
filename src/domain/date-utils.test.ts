@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getLocalDateString } from './date-utils';
+import { getLocalDateString, isValidDateString, deriveLocalDateFromCreatedAt } from './date-utils';
 
 describe('DateUtils (TDD)', () => {
   it('should format a date as YYYY-MM-DD using local time', () => {
@@ -43,5 +43,45 @@ describe('DateUtils (TDD)', () => {
     const now = new Date();
     const expected = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     expect(getLocalDateString()).toBe(expected);
+  });
+});
+
+describe('Goal civil date validation', () => {
+  it('accepts only real YYYY-MM-DD civil dates', () => {
+    expect(isValidDateString('2026-11-30')).toBe(true);
+    expect(isValidDateString('2024-02-29')).toBe(true);
+    expect(isValidDateString('2026-02-29')).toBe(false);
+    expect(isValidDateString('2026-02-30')).toBe(false);
+    expect(isValidDateString('2026-13-01')).toBe(false);
+    expect(isValidDateString('2026-00-10')).toBe(false);
+    expect(isValidDateString('2026-10-00')).toBe(false);
+    expect(isValidDateString('30/11/2026')).toBe(false);
+    expect(isValidDateString('2026-11-30T12:00:00Z')).toBe(false);
+    expect(isValidDateString(' 2026-11-30 ')).toBe(false);
+    expect(isValidDateString('')).toBe(false);
+    expect(isValidDateString(null)).toBe(false);
+    expect(isValidDateString(undefined)).toBe(false);
+  });
+});
+
+describe('Legacy goal date derivation', () => {
+  it('derives the local civil date from a valid UTC creation instant', () => {
+    const timestamp = '2026-11-30T02:30:00.000Z';
+    expect(deriveLocalDateFromCreatedAt(timestamp)).toBe(getLocalDateString(new Date(timestamp)));
+  });
+
+  it('accepts a date-only creation value as an already civil date', () => {
+    expect(deriveLocalDateFromCreatedAt('2026-10-21')).toBe('2026-10-21');
+    expect(deriveLocalDateFromCreatedAt('2026-02-30')).toBeNull();
+  });
+
+  it('rejects missing, malformed or impossible creation instants', () => {
+    expect(deriveLocalDateFromCreatedAt(null)).toBeNull();
+    expect(deriveLocalDateFromCreatedAt(undefined)).toBeNull();
+    expect(deriveLocalDateFromCreatedAt('')).toBeNull();
+    expect(deriveLocalDateFromCreatedAt('   ')).toBeNull();
+    expect(deriveLocalDateFromCreatedAt('not-a-date')).toBeNull();
+    expect(deriveLocalDateFromCreatedAt('2026-02-30T00:00:00.000Z')).toBeNull();
+    expect(deriveLocalDateFromCreatedAt('2026-13-01T00:00:00.000Z')).toBeNull();
   });
 });

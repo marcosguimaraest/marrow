@@ -7,6 +7,8 @@ import {
   type CreateGoalParams,
   type UpdateGoalParams,
   createGoalEntity,
+  updateGoalEntity,
+  isGoalVisibleOnDate,
   calculateGoalProgress,
 } from '../domain/goal';
 
@@ -50,13 +52,16 @@ export class InMemoryGoalRepository implements IGoalRepository {
   private goals: Map<string, Goal> = new Map();
   private isInitialized = false;
 
-  constructor(private sessionRepo: ISessionRepository) {}
+  constructor(
+    private sessionRepo: ISessionRepository,
+    private now: () => Date = () => new Date()
+  ) {}
 
   async init(): Promise<void> {
     if (this.isInitialized) return;
 
     for (const seed of DEFAULT_GOAL_SEEDS) {
-      const entity = createGoalEntity(seed);
+      const entity = createGoalEntity(seed, this.now());
       this.goals.set(entity.id, entity);
     }
 
@@ -121,9 +126,7 @@ export class InMemoryGoalRepository implements IGoalRepository {
       // 2. Goal is DAILY and matching date (or created for today)
       // 3. Goal is CYCLE (active across the cycle)
       if (
-        goal.type === 'FIXED_DAILY' ||
-        goal.type === 'CYCLE' ||
-        (goal.type === 'DAILY' && (!goal.date || goal.date === date))
+        isGoalVisibleOnDate(goal, date)
       ) {
         const progress = calculateGoalProgress(goal, todaySessions, date);
         result.push({ goal, progress });
@@ -135,7 +138,7 @@ export class InMemoryGoalRepository implements IGoalRepository {
 
   async createGoal(params: CreateGoalParams): Promise<Goal> {
     await this.init();
-    const entity = createGoalEntity(params);
+    const entity = createGoalEntity(params, this.now());
     this.goals.set(entity.id, entity);
     return entity;
   }
@@ -147,19 +150,7 @@ export class InMemoryGoalRepository implements IGoalRepository {
       throw new Error(`Goal not found: ${id}`);
     }
 
-    const updated: Goal = {
-      ...existing,
-      title: params.title !== undefined ? params.title.trim() : existing.title,
-      description: params.description !== undefined ? params.description?.trim() : existing.description,
-      categoryId: params.categoryId !== undefined ? params.categoryId : existing.categoryId,
-      type: params.type !== undefined ? params.type : existing.type,
-      targetDurationSec: params.targetDurationSec !== undefined ? params.targetDurationSec : existing.targetDurationSec,
-      date: params.date !== undefined ? params.date : existing.date,
-      cycleId: params.cycleId !== undefined ? params.cycleId : existing.cycleId,
-      milestoneId: params.milestoneId !== undefined ? (params.milestoneId || undefined) : existing.milestoneId,
-      colorTheme: params.colorTheme !== undefined ? params.colorTheme : existing.colorTheme,
-      status: params.status !== undefined ? params.status : existing.status,
-    };
+    const updated = updateGoalEntity(existing, params, this.now());
     this.goals.set(id, updated);
     return updated;
   }

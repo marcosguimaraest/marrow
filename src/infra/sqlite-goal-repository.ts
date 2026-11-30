@@ -7,10 +7,18 @@ import {
   type CreateGoalParams,
   type UpdateGoalParams,
   createGoalEntity,
+  updateGoalEntity,
+  isGoalVisibleOnDate,
   calculateGoalProgress,
 } from '../domain/goal';
 import { DEFAULT_GOAL_SEEDS } from './in-memory-goal-repository';
 import { CREATE_GOALS_TABLE_SQL } from './sqlite-schema';
+import { deriveLocalDateFromCreatedAt, isValidDateString } from '../domain/date-utils';
+
+export interface GoalDatabase {
+  execute(sql: string, params?: unknown[]): Promise<unknown>;
+  select(sql: string, params?: unknown[]): Promise<any[]>;
+}
 
 interface GoalRow {
   id: string;
@@ -35,11 +43,33 @@ export class SqliteGoalRepository implements IGoalRepository {
   private memoryGoals: Map<string, Goal> = new Map();
   private isInitialized = false;
 
-  constructor(private sessionRepo: ISessionRepository) {
+  constructor(
+    private sessionRepo: ISessionRepository,
+    private now: () => Date = () => new Date(),
+    private injectedDb: GoalDatabase | null = null
+  ) {
     this.isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
   }
 
   private async getDb(): Promise<any> {
+    if (this.injectedDb) {
+      if (!this.dbPromise) {
+        this.dbPromise = (async () => {
+          try {
+            const db = this.injectedDb!;
+            await db.execute(CREATE_GOALS_TABLE_SQL);
+            await migrateGoalsSchema(db);
+            await repairLegacyDailyGoalDates(db);
+            await seedDefaultGoals(db, this.now());
+            return db;
+          } catch (err) {
+            this.dbPromise = null;
+            throw err;
+          }
+        })();
+      }
+      return this.dbPromise;
+    }
     if (!this.isTauri) return null;
     if (!this.dbPromise) {
       this.dbPromise = (async () => {
@@ -47,8 +77,9 @@ export class SqliteGoalRepository implements IGoalRepository {
           const Database = (await import('@tauri-apps/plugin-sql')).default;
           const db = await Database.load('sqlite:marrow.db');
           await db.execute(CREATE_GOALS_TABLE_SQL);
-          await this.migrateSchema(db);
-          await this.seedDefaults(db);
+          await migrateGoalsSchema(db);
+          await repairLegacyDailyGoalDates(db);
+          await seedDefaultGoals(db, this.now());
           return db;
         } catch (err) {
           this.dbPromise = null;
@@ -59,64 +90,12 @@ export class SqliteGoalRepository implements IGoalRepository {
     return this.dbPromise;
   }
 
-  private async migrateSchema(db: any): Promise<void> {
-    const tableInfo: Array<{ name: string }> = await db.select('PRAGMA table_info(goals)');
-    const cols = new Set(tableInfo.map(c => c.name));
-    if (!cols.has('is_active')) {
-      await db.execute('ALTER TABLE goals ADD COLUMN is_active INTEGER DEFAULT 1');
-    }
-    if (!cols.has('milestone_id')) {
-      await db.execute('ALTER TABLE goals ADD COLUMN milestone_id TEXT');
-    }
-    if (!cols.has('status')) {
-      await db.execute("ALTER TABLE goals ADD COLUMN status TEXT DEFAULT 'ACTIVE'");
-    }
-    if (!cols.has('color_theme')) {
-      await db.execute("ALTER TABLE goals ADD COLUMN color_theme TEXT DEFAULT 'FOREST'");
-    }
-    if (!cols.has('completed_at')) {
-      await db.execute('ALTER TABLE goals ADD COLUMN completed_at TEXT');
-    }
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_goals_milestone_id ON goals (milestone_id)');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_goals_status ON goals (status)');
-  }
-
-  private async seedDefaults(db: any): Promise<void> {
-    for (const seed of DEFAULT_GOAL_SEEDS) {
-      const existing: GoalRow[] = await db.select(
-        'SELECT id FROM goals WHERE id = $1 LIMIT 1',
-        [seed.id]
-      );
-      if (!existing || existing.length === 0) {
-        await db.execute(
-          `INSERT INTO goals (
-            id, title, description, category_id, type, target_duration_sec, date, cycle_id, milestone_id, color_theme, status, is_active, created_at
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1, $12)`,
-          [
-            seed.id,
-            seed.title,
-            seed.description ?? null,
-            seed.categoryId,
-            seed.type,
-            seed.targetDurationSec,
-            seed.date ?? null,
-            seed.cycleId ?? null,
-            seed.milestoneId ?? null,
-            seed.colorTheme ?? 'FOREST',
-            seed.status ?? 'ACTIVE',
-            new Date().toISOString(),
-          ]
-        );
-      }
-    }
-  }
-
   async init(): Promise<void> {
     if (this.isInitialized) return;
     const db = await this.getDb();
     if (!db) {
       for (const seed of DEFAULT_GOAL_SEEDS) {
-        const entity = createGoalEntity(seed);
+        const entity = createGoalEntity(seed, this.now());
         this.memoryGoals.set(entity.id, entity);
       }
     }
@@ -229,9 +208,7 @@ export class SqliteGoalRepository implements IGoalRepository {
       if (goal.status === 'ARCHIVED' || goal.status === 'ABANDONED') continue;
 
       if (
-        goal.type === 'FIXED_DAILY' ||
-        goal.type === 'CYCLE' ||
-        (goal.type === 'DAILY' && (!goal.date || goal.date === date))
+        isGoalVisibleOnDate(goal, date)
       ) {
         const progress = calculateGoalProgress(goal, todaySessions, date);
         result.push({ goal, progress });
@@ -243,7 +220,7 @@ export class SqliteGoalRepository implements IGoalRepository {
 
   async createGoal(params: CreateGoalParams): Promise<Goal> {
     await this.init();
-    const entity = createGoalEntity(params);
+    const entity = createGoalEntity(params, this.now());
     const db = await this.getDb();
     if (!db) {
       this.memoryGoals.set(entity.id, entity);
@@ -279,35 +256,14 @@ export class SqliteGoalRepository implements IGoalRepository {
     if (!db) {
       const existing = this.memoryGoals.get(id);
       if (!existing) throw new Error(`Goal not found: ${id}`);
-      const updated: Goal = {
-        ...existing,
-        title: params.title !== undefined ? params.title.trim() : existing.title,
-        description: params.description !== undefined ? params.description?.trim() : existing.description,
-        categoryId: params.categoryId !== undefined ? params.categoryId : existing.categoryId,
-        type: params.type !== undefined ? params.type : existing.type,
-        targetDurationSec: params.targetDurationSec !== undefined ? params.targetDurationSec : existing.targetDurationSec,
-        date: params.date !== undefined ? params.date : existing.date,
-        cycleId: params.cycleId !== undefined ? params.cycleId : existing.cycleId,
-        milestoneId: params.milestoneId !== undefined ? (params.milestoneId || undefined) : existing.milestoneId,
-        colorTheme: params.colorTheme !== undefined ? params.colorTheme : existing.colorTheme,
-        status: params.status !== undefined ? params.status : existing.status,
-      };
+      const updated = updateGoalEntity(existing, params, this.now());
       this.memoryGoals.set(id, updated);
       return updated;
     }
 
     const existing = await this.findById(id);
     if (!existing) throw new Error(`Goal not found: ${id}`);
-    const title = params.title !== undefined ? params.title.trim() : existing.title;
-    const description = params.description !== undefined ? params.description?.trim() : existing.description;
-    const categoryId = params.categoryId !== undefined ? params.categoryId : existing.categoryId;
-    const type = params.type !== undefined ? params.type : existing.type;
-    const targetDurationSec = params.targetDurationSec !== undefined ? params.targetDurationSec : existing.targetDurationSec;
-    const date = params.date !== undefined ? params.date : existing.date;
-    const cycleId = params.cycleId !== undefined ? params.cycleId : existing.cycleId;
-    const milestoneId = params.milestoneId !== undefined ? (params.milestoneId || undefined) : existing.milestoneId;
-    const colorTheme = params.colorTheme !== undefined ? params.colorTheme : (existing.colorTheme || 'FOREST');
-    const status = params.status !== undefined ? params.status : existing.status;
+    const updated = updateGoalEntity(existing, params, this.now());
 
     await db.execute(
       `UPDATE goals SET
@@ -315,33 +271,21 @@ export class SqliteGoalRepository implements IGoalRepository {
         target_duration_sec = $5, date = $6, cycle_id = $7, milestone_id = $8, status = $9, color_theme = $10
       WHERE id = $11`,
       [
-        title,
-        description ?? null,
-        categoryId,
-        type,
-        targetDurationSec,
-        date ?? null,
-        cycleId ?? null,
-        milestoneId ?? null,
-        status ?? 'ACTIVE',
-        colorTheme,
+        updated.title,
+        updated.description ?? null,
+        updated.categoryId,
+        updated.type,
+        updated.targetDurationSec,
+        updated.date ?? null,
+        updated.cycleId ?? null,
+        updated.milestoneId ?? null,
+        updated.status ?? 'ACTIVE',
+        updated.colorTheme ?? 'FOREST',
         id,
       ]
     );
 
-    return {
-      ...existing,
-      title,
-      description,
-      categoryId,
-      type,
-      targetDurationSec,
-      date,
-      cycleId,
-      milestoneId,
-      colorTheme,
-      status,
-    };
+    return updated;
   }
 
   async deactivateGoal(id: string): Promise<void> {
@@ -380,5 +324,83 @@ export class SqliteGoalRepository implements IGoalRepository {
       createdAt: r.created_at,
       completedAt: r.completed_at ?? undefined,
     };
+  }
+}
+
+export async function migrateGoalsSchema(db: GoalDatabase): Promise<void> {
+  const tableInfo: Array<{ name: string }> = await db.select('PRAGMA table_info(goals)');
+  const cols = new Set(tableInfo.map(c => c.name));
+  if (!cols.has('is_active')) {
+    await db.execute('ALTER TABLE goals ADD COLUMN is_active INTEGER DEFAULT 1');
+  }
+  if (!cols.has('milestone_id')) {
+    await db.execute('ALTER TABLE goals ADD COLUMN milestone_id TEXT');
+  }
+  if (!cols.has('status')) {
+    await db.execute("ALTER TABLE goals ADD COLUMN status TEXT DEFAULT 'ACTIVE'");
+  }
+  if (!cols.has('color_theme')) {
+    await db.execute("ALTER TABLE goals ADD COLUMN color_theme TEXT DEFAULT 'FOREST'");
+  }
+  if (!cols.has('completed_at')) {
+    await db.execute('ALTER TABLE goals ADD COLUMN completed_at TEXT');
+  }
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_goals_milestone_id ON goals (milestone_id)');
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_goals_status ON goals (status)');
+}
+
+/**
+ * Repara uma única vez as datas de metas DAILY legadas ausentes ou malformadas.
+ * Usa o instante created_at no fuso local da migração. Sem instante confiável,
+ * mantém o registro com date NULL para que ele fique fora da consulta diária.
+ * Datas já válidas nunca são reescritas, preservando reparos anteriores.
+ */
+export async function repairLegacyDailyGoalDates(db: GoalDatabase): Promise<void> {
+  const rows: Array<{ id: string; date: string | null; created_at: string | null }> = await db.select(
+    "SELECT id, date, created_at FROM goals WHERE type = 'DAILY'"
+  );
+
+  for (const row of rows) {
+    if (isValidDateString(row.date)) continue;
+
+    const repaired = deriveLocalDateFromCreatedAt(row.created_at);
+    if (repaired) {
+      if (repaired !== row.date) {
+        await db.execute('UPDATE goals SET date = $1 WHERE id = $2', [repaired, row.id]);
+      }
+    } else if (row.date !== null) {
+      await db.execute('UPDATE goals SET date = NULL WHERE id = $1', [row.id]);
+    }
+  }
+}
+
+export async function seedDefaultGoals(db: GoalDatabase, now: Date = new Date()): Promise<void> {
+  for (const seed of DEFAULT_GOAL_SEEDS) {
+    const existing = await db.select(
+      'SELECT id FROM goals WHERE id = $1 LIMIT 1',
+      [seed.id]
+    );
+    if (!existing || existing.length === 0) {
+      const entity = createGoalEntity(seed, now);
+      await db.execute(
+        `INSERT INTO goals (
+          id, title, description, category_id, type, target_duration_sec, date, cycle_id, milestone_id, color_theme, status, is_active, created_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1, $12)`,
+        [
+          entity.id,
+          entity.title,
+          entity.description ?? null,
+          entity.categoryId,
+          entity.type,
+          entity.targetDurationSec,
+          entity.date ?? null,
+          entity.cycleId ?? null,
+          entity.milestoneId ?? null,
+          entity.colorTheme ?? 'FOREST',
+          entity.status ?? 'ACTIVE',
+          entity.createdAt,
+        ]
+      );
+    }
   }
 }

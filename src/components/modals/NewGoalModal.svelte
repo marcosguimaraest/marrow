@@ -82,6 +82,14 @@
     errorMessage = null;
 
     try {
+      const typeChanged = goalToEdit ? goalToEdit.type !== selectedType : false;
+      const date = selectedType === 'DAILY'
+        ? (!goalToEdit || typeChanged ? getLocalDateString() : goalToEdit.date)
+        : undefined;
+      const cycleId = selectedType === 'CYCLE'
+        ? (goalToEdit && goalToEdit.type === 'CYCLE' ? goalToEdit.cycleId : undefined)
+        : undefined;
+
       if (goalToEdit) {
         await goalStore.updateGoal(goalToEdit.id, {
           title: title.trim(),
@@ -89,8 +97,8 @@
           categoryId: selectedCategoryId,
           type: selectedType,
           targetDurationSec: targetMinutes * 60,
-          date: selectedType === 'DAILY' ? (goalToEdit.date || getLocalDateString()) : undefined,
-          cycleId: selectedType === 'CYCLE' ? (goalToEdit.cycleId || 'cycle_08') : undefined,
+          date,
+          cycleId,
           milestoneId: selectedMilestoneId !== null ? selectedMilestoneId : null,
           colorTheme: selectedColorTheme,
         });
@@ -101,8 +109,8 @@
           categoryId: selectedCategoryId,
           type: selectedType,
           targetDurationSec: targetMinutes * 60,
-          date: selectedType === 'DAILY' ? getLocalDateString() : undefined,
-          cycleId: selectedType === 'CYCLE' ? 'cycle_08' : undefined,
+          date,
+          cycleId,
           milestoneId: selectedMilestoneId || undefined,
           colorTheme: selectedColorTheme,
         });

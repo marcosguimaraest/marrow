@@ -1,4 +1,5 @@
 import type { Session } from './session';
+import { getLocalDateString, isValidDateString } from './date-utils';
 
 export type GoalType = 'FIXED_DAILY' | 'DAILY' | 'CYCLE';
 export type GoalStatus = 'ACTIVE' | 'COMPLETED' | 'ARCHIVED' | 'ABANDONED';
@@ -58,8 +59,8 @@ export interface UpdateGoalParams {
   categoryId?: string;
   type?: GoalType;
   targetDurationSec?: number;
-  date?: string;
-  cycleId?: string;
+  date?: string | null;
+  cycleId?: string | null;
   milestoneId?: string | null;
   colorTheme?: GoalColorTheme;
   status?: GoalStatus;
@@ -156,7 +157,16 @@ export function calculateGoalProgress(
   };
 }
 
-export function createGoalEntity(params: CreateGoalParams): Goal {
+export function createGoalEntity(params: CreateGoalParams, now: Date = new Date()): Goal {
+  let date: string | undefined;
+  let cycleId: string | undefined;
+
+  if (params.type === 'DAILY') {
+    date = params.date === undefined ? getLocalDateString(now) : assertValidDailyDate(params.date);
+  } else if (params.type === 'CYCLE') {
+    cycleId = normalizeCycleId(params.cycleId);
+  }
+
   return {
     id: params.id || `goal_${crypto.randomUUID()}`,
     title: params.title.trim(),
@@ -164,12 +174,74 @@ export function createGoalEntity(params: CreateGoalParams): Goal {
     categoryId: params.categoryId,
     type: params.type,
     targetDurationSec: params.targetDurationSec,
-    date: params.date,
-    cycleId: params.cycleId,
+    date,
+    cycleId,
     milestoneId: params.milestoneId || undefined,
     colorTheme: params.colorTheme || 'FOREST',
     status: params.status || 'ACTIVE',
     isActive: true,
-    createdAt: new Date().toISOString(),
+    createdAt: now.toISOString(),
   };
+}
+
+export function updateGoalEntity(
+  existing: Goal,
+  params: UpdateGoalParams,
+  now: Date = new Date()
+): Goal {
+  const type = params.type !== undefined ? params.type : existing.type;
+  const typeChanged = type !== existing.type;
+
+  let date: string | undefined;
+  if (type === 'DAILY') {
+    if (params.date !== undefined) {
+      date = params.date === null ? undefined : assertValidDailyDate(params.date);
+    } else if (!typeChanged && existing.type === 'DAILY') {
+      date = existing.date;
+    } else {
+      date = getLocalDateString(now);
+    }
+  }
+
+  let cycleId: string | undefined;
+  if (type === 'CYCLE') {
+    if (params.cycleId !== undefined) {
+      cycleId = normalizeCycleId(params.cycleId);
+    } else if (!typeChanged && existing.type === 'CYCLE') {
+      cycleId = existing.cycleId;
+    }
+  }
+
+  return {
+    ...existing,
+    title: params.title !== undefined ? params.title.trim() : existing.title,
+    description: params.description !== undefined ? params.description?.trim() : existing.description,
+    categoryId: params.categoryId !== undefined ? params.categoryId : existing.categoryId,
+    type,
+    targetDurationSec: params.targetDurationSec !== undefined ? params.targetDurationSec : existing.targetDurationSec,
+    date,
+    cycleId,
+    milestoneId: params.milestoneId !== undefined ? (params.milestoneId || undefined) : existing.milestoneId,
+    colorTheme: params.colorTheme !== undefined ? params.colorTheme : existing.colorTheme,
+    status: params.status !== undefined ? params.status : existing.status,
+  };
+}
+
+export function isGoalVisibleOnDate(goal: Goal, date: string): boolean {
+  if (goal.type === 'FIXED_DAILY' || goal.type === 'CYCLE') return true;
+  return goal.type === 'DAILY' && isValidDateString(goal.date) && goal.date === date;
+}
+
+function assertValidDailyDate(value: string): string {
+  const trimmed = value.trim();
+  if (!isValidDateString(trimmed)) {
+    throw new Error(`Data diária inválida: ${value}`);
+  }
+  return trimmed;
+}
+
+function normalizeCycleId(value: string | null | undefined): string | undefined {
+  if (value === null || value === undefined) return undefined;
+  const trimmed = value.trim();
+  return trimmed ? trimmed : undefined;
 }

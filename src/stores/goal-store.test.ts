@@ -98,6 +98,7 @@ describe('goalStore', () => {
       categoryId: 'cat_dev',
       type: 'DAILY',
       targetDurationSec: 1800,
+      date: '2026-10-21',
     });
     expect(callCount).toBe(1);
 

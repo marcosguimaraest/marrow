@@ -4,6 +4,7 @@ import { mount, tick } from 'svelte';
 import { createClassComponent } from 'svelte/legacy';
 import { writable } from 'svelte/store';
 import NewGoalModal from './NewGoalModal.svelte';
+import { getLocalDateString } from '../../domain/date-utils';
 
 const stores = vi.hoisted(() => ({ categoryStore: undefined as any, goalStore: undefined as any, milestoneStore: undefined as any }));
 vi.mock('../../stores', () => ({
@@ -31,6 +32,11 @@ describe('NewGoalModal SC7-A1', () => {
 
   async function settle() { for (let index = 0; index < 8; index++) await tick(); }
   async function render(props: Record<string, unknown> = {}) {
+    if (component) {
+      component.$destroy();
+      component = undefined;
+    }
+    target.innerHTML = '';
     component = createClassComponent({ component: NewGoalModal as any, target, props: { isOpen: true, onClose, ...props } }) as any;
     await settle();
   }
@@ -62,6 +68,7 @@ describe('NewGoalModal SC7-A1', () => {
     component = undefined;
     target.remove();
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it('keeps the approved two-column composition and compact selectors without adding a scroll owner', async () => {
@@ -145,5 +152,85 @@ describe('NewGoalModal SC7-A1', () => {
     expect(submit.disabled).toBe(true);
     resolveSave(); await settle();
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('does not invent cycle_08 for a new or converted CYCLE goal', async () => {
+    await render();
+    setInput('#goal-title-input', 'Ciclo sem vínculo');
+    await settle();
+    button('CICLO').click();
+    await settle();
+    button('Salvar Meta').click();
+    await settle();
+    const created = createGoal.mock.calls[0][0];
+    expect(created.type).toBe('CYCLE');
+    expect(created.cycleId).toBeUndefined();
+    expect(created.date).toBeUndefined();
+
+    const editFixed = { id: 'goal-edit-fixed', title: 'Fixa para ciclo', categoryId: 'cat-dev', type: 'FIXED_DAILY', targetDurationSec: 3600 } as any;
+    await render({ goalToEdit: editFixed });
+    button('CICLO').click();
+    await settle();
+    button('Salvar Alterações').click();
+    await settle();
+    const converted = updateGoal.mock.calls[0][1];
+    expect(converted.type).toBe('CYCLE');
+    expect(converted.cycleId).toBeUndefined();
+    expect(converted.date).toBeUndefined();
+  });
+
+  it('preserves an existing cycle identifier and an existing daily date on ordinary edits', async () => {
+    const editCycle = { id: 'goal-edit-cycle', title: 'Ciclo 08', categoryId: 'cat-dev', type: 'CYCLE', targetDurationSec: 3600, cycleId: 'cycle_08' } as any;
+    await render({ goalToEdit: editCycle });
+    setInput('#goal-title-input', 'Ciclo 08 renomeado');
+    button('Salvar Alterações').click();
+    await settle();
+    expect(updateGoal).toHaveBeenCalledWith('goal-edit-cycle', expect.objectContaining({
+      type: 'CYCLE', cycleId: 'cycle_08', date: undefined,
+    }));
+
+    updateGoal.mockClear();
+    const editDaily = { id: 'goal-edit-daily', title: 'Diária histórica', categoryId: 'cat-dev', type: 'DAILY', targetDurationSec: 3600, date: '2026-10-21' } as any;
+    await render({ goalToEdit: editDaily });
+    button('Salvar Alterações').click();
+    await settle();
+    expect(updateGoal).toHaveBeenCalledWith('goal-edit-daily', expect.objectContaining({
+      type: 'DAILY', date: '2026-10-21', cycleId: undefined,
+    }));
+
+    updateGoal.mockClear();
+    const legacyDaily = { id: 'goal-edit-legacy-daily', title: 'Diária sem data', categoryId: 'cat-dev', type: 'DAILY', targetDurationSec: 3600 } as any;
+    await render({ goalToEdit: legacyDaily });
+    button('Salvar Alterações').click();
+    await settle();
+    expect(updateGoal).toHaveBeenCalledWith('goal-edit-legacy-daily', expect.objectContaining({
+      type: 'DAILY', date: undefined,
+    }));
+  });
+
+  it('uses the local operation day when converting a horizon to DAILY and clears the old date on CYCLE', async () => {
+    const today = getLocalDateString();
+
+    for (const type of ['FIXED_DAILY', 'CYCLE'] as const) {
+      updateGoal.mockClear();
+      const goal = { id: `goal-${type}`, title: 'Converter', categoryId: 'cat-dev', type, targetDurationSec: 3600 } as any;
+      await render({ goalToEdit: goal });
+      button('SÓ HOJE').click();
+      button('Salvar Alterações').click();
+      await settle();
+      expect(updateGoal).toHaveBeenCalledWith(goal.id, expect.objectContaining({
+        type: 'DAILY', date: today, cycleId: undefined,
+      }));
+    }
+
+    updateGoal.mockClear();
+    const daily = { id: 'goal-daily-to-cycle', title: 'Diária para ciclo', categoryId: 'cat-dev', type: 'DAILY', targetDurationSec: 3600, date: '2026-10-21' } as any;
+    await render({ goalToEdit: daily });
+    button('CICLO').click();
+    button('Salvar Alterações').click();
+    await settle();
+    expect(updateGoal).toHaveBeenCalledWith('goal-daily-to-cycle', expect.objectContaining({
+      type: 'CYCLE', date: undefined, cycleId: undefined,
+    }));
   });
 });

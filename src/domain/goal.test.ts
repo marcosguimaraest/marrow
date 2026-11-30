@@ -2,10 +2,12 @@ import { describe, it, expect } from 'vitest';
 import {
   type Goal,
   createGoalEntity,
+  updateGoalEntity,
   calculateGoalProgress,
   calculateGoalRemainingSec,
   calculateGoalRemainingMin,
 } from './goal';
+import { getLocalDateString } from './date-utils';
 import type { Session } from './session';
 
 describe('Goal Domain Logic & Progress Calculation', () => {
@@ -281,5 +283,138 @@ describe('Goal Domain Logic & Progress Calculation', () => {
     expect(calculateGoalRemainingMin(3600, 3600)).toBe(0);
     expect(calculateGoalRemainingSec(3600, 4000)).toBe(0);
     expect(calculateGoalRemainingMin(3600, 4000)).toBe(0);
+  });
+});
+
+describe('Goal horizon metadata contract', () => {
+  const fixedNow = new Date(2026, 10, 30, 12, 0, 0);
+  const today = getLocalDateString(fixedNow);
+
+  it('assigns the local day to a new DAILY goal and stores a deterministic creation instant', () => {
+    const goal = createGoalEntity({
+      id: 'goal_daily_today',
+      title: 'Meta de hoje',
+      categoryId: 'cat_dev',
+      type: 'DAILY',
+      targetDurationSec: 1800,
+    }, fixedNow);
+
+    expect(goal.date).toBe(today);
+    expect(goal.cycleId).toBeUndefined();
+    expect(goal.createdAt).toBe(fixedNow.toISOString());
+  });
+
+  it('accepts a valid explicit DAILY date and rejects an impossible one', () => {
+    const explicit = createGoalEntity({
+      id: 'goal_daily_explicit',
+      title: 'Meta explícita',
+      categoryId: 'cat_dev',
+      type: 'DAILY',
+      targetDurationSec: 1800,
+      date: '2026-10-21',
+    }, fixedNow);
+    expect(explicit.date).toBe('2026-10-21');
+
+    expect(() => createGoalEntity({
+      title: 'Meta inválida',
+      categoryId: 'cat_dev',
+      type: 'DAILY',
+      targetDurationSec: 1800,
+      date: '2026-02-30',
+    }, fixedNow)).toThrow(/data/i);
+  });
+
+  it('does not keep fields that do not apply to the created horizon', () => {
+    const fixed = createGoalEntity({
+      title: 'Fixa',
+      categoryId: 'cat_dev',
+      type: 'FIXED_DAILY',
+      targetDurationSec: 1800,
+      date: '2026-10-21',
+      cycleId: 'cycle_08',
+    }, fixedNow);
+    expect(fixed.date).toBeUndefined();
+    expect(fixed.cycleId).toBeUndefined();
+
+    const daily = createGoalEntity({
+      title: 'Diária',
+      categoryId: 'cat_dev',
+      type: 'DAILY',
+      targetDurationSec: 1800,
+      cycleId: 'cycle_08',
+    }, fixedNow);
+    expect(daily.date).toBe(today);
+    expect(daily.cycleId).toBeUndefined();
+
+    const cycle = createGoalEntity({
+      title: 'Ciclo sem vínculo',
+      categoryId: 'cat_dev',
+      type: 'CYCLE',
+      targetDurationSec: 1800,
+      date: '2026-10-21',
+    }, fixedNow);
+    expect(cycle.date).toBeUndefined();
+    expect(cycle.cycleId).toBeUndefined();
+  });
+
+  it('converts horizons by clearing incompatible fields and re-resolving a DAILY date', () => {
+    const daily = createGoalEntity({
+      id: 'goal_convert',
+      title: 'Converter',
+      categoryId: 'cat_dev',
+      type: 'DAILY',
+      targetDurationSec: 1800,
+      date: '2026-10-21',
+    }, fixedNow);
+
+    const asCycle = updateGoalEntity(daily, { type: 'CYCLE' }, fixedNow);
+    expect(asCycle.id).toBe('goal_convert');
+    expect(asCycle.createdAt).toBe(daily.createdAt);
+    expect(asCycle.date).toBeUndefined();
+    expect(asCycle.cycleId).toBeUndefined();
+
+    const backToDaily = updateGoalEntity(asCycle, { type: 'DAILY' }, fixedNow);
+    expect(backToDaily.date).toBe(today);
+    expect(backToDaily.cycleId).toBeUndefined();
+
+    const asFixed = updateGoalEntity(backToDaily, { type: 'FIXED_DAILY' }, fixedNow);
+    expect(asFixed.date).toBeUndefined();
+    expect(asFixed.cycleId).toBeUndefined();
+  });
+
+  it('preserves an existing CYCLE identifier on ordinary edits and removes it with null', () => {
+    const cycle = createGoalEntity({
+      id: 'goal_cycle',
+      title: 'Ciclo 08',
+      categoryId: 'cat_dev',
+      type: 'CYCLE',
+      targetDurationSec: 1800,
+      cycleId: 'cycle_08',
+    }, fixedNow);
+
+    const renamed = updateGoalEntity(cycle, { title: 'Ciclo renomeado' }, fixedNow);
+    expect(renamed.cycleId).toBe('cycle_08');
+
+    const removed = updateGoalEntity(renamed, { cycleId: null }, fixedNow);
+    expect(removed.cycleId).toBeUndefined();
+  });
+
+  it('preserves an existing DAILY date on ordinary edits and rejects an invalid explicit update', () => {
+    const daily = createGoalEntity({
+      id: 'goal_daily_edit',
+      title: 'Diária histórica',
+      categoryId: 'cat_dev',
+      type: 'DAILY',
+      targetDurationSec: 1800,
+      date: '2026-10-21',
+    }, fixedNow);
+
+    const renamed = updateGoalEntity(daily, { title: 'Renomeada' }, fixedNow);
+    expect(renamed.date).toBe('2026-10-21');
+
+    const moved = updateGoalEntity(renamed, { date: '2026-10-22' }, fixedNow);
+    expect(moved.date).toBe('2026-10-22');
+
+    expect(() => updateGoalEntity(moved, { date: '2026-12-32' }, fixedNow)).toThrow(/data/i);
   });
 });
