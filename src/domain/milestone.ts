@@ -74,7 +74,9 @@ export function calculateMilestoneProgress(
 
   for (const item of linkedGoalsWithProgress) {
     accumulatedSec += item.progress.accumulatedSec;
-    if (item.progress.isCompleted || item.goal.status === 'COMPLETED') {
+    // A conclusão manual de uma recorrência vale para o dia em que foi feita.
+    // O contador do marco segue o progresso avaliado para a data consultada.
+    if (item.progress.isCompleted) {
       completedGoalsCount++;
     }
   }

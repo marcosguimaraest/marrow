@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS goals (
   is_active INTEGER DEFAULT 1,
   created_at TEXT NOT NULL,
   completed_at TEXT,
+  completed_local_date TEXT, -- YYYY-MM-DD local da conclusão
   FOREIGN KEY (category_id) REFERENCES categories(id)
 );
 

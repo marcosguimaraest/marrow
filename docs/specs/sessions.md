@@ -70,7 +70,7 @@ CREATE INDEX IF NOT EXISTS idx_sessions_goal_id ON sessions (goal_id);
    - Se uma categoria foi desativada hoje mas possui sessões cumpridas no dia (`focusSec > 0`), ela é mantida no ledger diário (`categoryBreakdown`) para assegurar que a soma dos tempos por categoria equivalha exatamente ao total de foco registrado.
    - Sessões sem categoria explícita são agrupadas sob o identificador `SEM CATEGORIA`.
 4. **Alimentação de Metas:**
-   - Quando uma sessão é iniciada vinculada a um `goal_id`, os segundos focados são computados no progresso da meta no dia.
+   - Quando uma sessão é iniciada vinculada a um `goal_id`, os segundos focados entram no acumulado histórico da meta. Metas `CYCLE` avaliam todas as sessões ligadas ao `goal_id` em qualquer dia; `FIXED_DAILY` e `DAILY` avaliam o dia consultado ou a data atribuída, sem apagar o histórico.
 5. **Fuso Horário e Particionamento por Data Local:**
    - A data do dia corrente (`date`) utiliza estritamente o calendário do fuso horário local do sistema (`getLocalDateString`), virando o dia apenas às 00:00 locais.
    - O repositório SQLite executa conciliação automática (`reconcileDates`) na inicialização para alinhar registros legados.
@@ -78,8 +78,10 @@ CREATE INDEX IF NOT EXISTS idx_sessions_goal_id ON sessions (goal_id);
    - Ao esgotar o tempo planejado (`plannedDurationSec`), a sessão é automaticamente persistida como `COMPLETED` com `actualFocusSec = plannedDurationSec`.
    - O aplicativo toca o feedback sonoro de conclusão, emite notificação nativa Windows Toast, recalcula as estatísticas diárias e metas, e transita a janela automaticamente de volta ao Hub Inicial (`HUB`).
    - Durante a pausa técnica, o usuário conta com ação direta para selar o bloco e retornar ao Hub sem necessidade de retomar o foco.
-7. **Recuperação Global de Sessões (`findAll`):**
-   - Disponibiliza todas as sessões registradas ordenadas cronologicamente (`ORDER BY started_at ASC`), permitindo a agregação multi-dia de horas acumuladas em domínios de longo prazo (como Milestones).
+7. **Recuperação por Meta (`findByGoalIds`):**
+   - Disponibiliza as sessões ligadas a um conjunto de metas usando o índice `sessions.goal_id`, ordenadas cronologicamente (`ORDER BY started_at ASC`), com IDs duplicados removidos e lotes limitados para listas grandes. Lista vazia retorna `[]`.
+   - Permite calcular o histórico multi-dia de metas `CYCLE` visíveis sem carregar todas as sessões do banco e sem contar as sessões do dia duas vezes.
+   - `findAll` continua disponível para recuperação global ordenada, usada por agregações de longo prazo.
 8. **Controle em Janela Única:**
    - `sessionStore` chama diretamente `SessionService`; não existe bridge nem store de widget.
    - Iniciar/retomar abre a concentração em `main`. Voltar ao Hub preserva a sessão e seus controles.

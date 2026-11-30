@@ -75,9 +75,9 @@ CREATE INDEX IF NOT EXISTS idx_milestones_category_id ON milestones (category_id
 > Os índices em `status` e `category_id` são criados em tempo de inicialização dentro de `migrateSchema` após a verificação de sanidade das colunas.
 
 ## 4. Regras de Negócio e Ciclo de Vida em Cascata
-1. **Atribuição Indireta por Sessão e Agregação Multi-dia:** Sessões de foco continuam associadas a metas (`goal_id`). O tempo de foco acumulado nas metas vinculadas flui automaticamente para o progresso do Milestone correspondente (`Sessão -> Meta -> Milestone`), somando as sessões de todos os dias de execução (histórico multi-dia), independentemente do tipo de meta (`FIXED_DAILY`, `DAILY` ou `CYCLE`), enquanto a avaliação de conclusão diária para metas fixas permanece contextualizada ao dia corrente.
+1. **Atribuição Indireta por Sessão e Agregação Multi-dia:** Sessões de foco continuam associadas a metas (`goal_id`). O tempo de foco acumulado nas metas vinculadas flui automaticamente para o progresso do Milestone correspondente (`Sessão -> Meta -> Milestone`), somando as sessões de todos os dias de execução (histórico multi-dia), independentemente do tipo de meta (`FIXED_DAILY`, `DAILY` ou `CYCLE`). A contagem de metas cumpridas usa o progresso avaliado para a data consultada: uma recorrência concluída ontem volta a pendente hoje sem perder o esforço histórico. Um marco explicitamente `COMPLETED` permanece em 100%.
 2. **Independência de Metas:** Dentro de um Milestone `ACTIVE`, metas individuais podem ser cumpridas de forma autônoma sem finalizar o Milestone pai.
-3. **Cascata de Estado:** Ao alterar o status do Milestone (`COMPLETED`, `ARCHIVED`, `ABANDONED` ou `ACTIVE`), todas as metas associadas a ele herdam e atualizam automaticamente o seu campo `status`.
+3. **Cascata de Estado:** Ao alterar o status do Milestone (`COMPLETED`, `ARCHIVED`, `ABANDONED` ou `ACTIVE`), todas as metas associadas a ele herdam e atualizam automaticamente o seu campo `status`. Se a cascata falhar, o status do marco reverte ao valor anterior para que uma nova tentativa repita a operação sem deixar pai e filhas divergentes.
 4. **Ocultação de Metas Desativadas:** Metas vinculadas a marcos arquivados ou abandonados são automaticamente omitidas da listagem ativa do dia.
 
 ## 5. Apresentação Visual Bicolor e Paleta Recomendada
@@ -98,4 +98,4 @@ CREATE INDEX IF NOT EXISTS idx_milestones_category_id ON milestones (category_id
 
 ## Verificação no navegador
 
-A suíte `planning` usa `planning-milestones` para exercitar edição, vínculos e mudanças de estado. Ao salvar uma mudança de estado pelo editor, o Hub atualiza as metas vinculadas e libera o alvo selecionado quando ele deixa de ser elegível. [Comandos e fixtures](../../bombadil/README.md)
+A suíte `planning` usa `planning-milestones` para exercitar edição, vínculos e mudanças de estado. Ao salvar uma mudança de estado pelo editor, o Hub atualiza as metas vinculadas e libera o alvo selecionado quando ele deixa de ser elegível. A fixture de planejamento confirma que 600 s de ontem mais 480 s de hoje, para um alvo de 2400 s, exibem 45% e preservam o saldo de 22 min ao vincular ou desvincular o marco. [Comandos e fixtures](../../bombadil/README.md)

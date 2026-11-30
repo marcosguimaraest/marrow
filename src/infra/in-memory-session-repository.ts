@@ -20,6 +20,15 @@ export class InMemorySessionRepository implements ISessionRepository {
       .map((s) => ({ ...s }));
   }
 
+  async findByGoalIds(goalIds: string[]): Promise<Session[]> {
+    const wanted = new Set(goalIds.filter((id) => id.length > 0));
+    if (wanted.size === 0) return [];
+    return Array.from(this.sessions.values())
+      .filter((session) => session.goalId !== undefined && wanted.has(session.goalId))
+      .sort((a, b) => a.startedAt.localeCompare(b.startedAt))
+      .map((session) => ({ ...session }));
+  }
+
   async findAll(): Promise<Session[]> {
     return Array.from(this.sessions.values()).map((s) => ({ ...s }));
   }

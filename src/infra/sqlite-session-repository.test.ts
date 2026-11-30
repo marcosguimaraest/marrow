@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect, beforeEach } from 'vitest';
 import { SqliteSessionRepository } from './sqlite-session-repository';
 import type { Session } from '../domain/session';
@@ -65,6 +66,46 @@ describe('SqliteSessionRepository - Date Reconciliation (TDD)', () => {
     expect(count).toBe(1);
     expect(executedUpdates).toHaveLength(1);
     expect(executedUpdates[0].params).toEqual(['2026-10-20', 'sqlite-sess-1']);
+  });
+
+  it('should find sessions by goal ids through the SQLite adapter, bound and without duplicates', async () => {
+    const { DatabaseSync } = (globalThis as any).process.getBuiltinModule('node:sqlite');
+    const raw = new DatabaseSync(':memory:');
+    const bind = (sql: string) => sql.replace(/\$(\d+)/g, '?');
+    const db = {
+      execute: async (sql: string, params: unknown[] = []) => {
+        if (params.length) raw.prepare(bind(sql)).run(...(params as never[]));
+        else raw.exec(sql);
+      },
+      select: async (sql: string, params: unknown[] = []) =>
+        raw.prepare(bind(sql)).all(...(params as never[])),
+    };
+    const repositoryWithDb = new SqliteSessionRepository(async () => db);
+    const base: Session = {
+      id: 'sqlite-goal-early',
+      mission: 'Sessão ligada cedo',
+      territory: 'TRABALHO_PROFUNDO',
+      plannedDurationSec: 600,
+      actualFocusSec: 600,
+      pauseDurationSec: 0,
+      shieldEnabled: true,
+      status: 'COMPLETED',
+      startedAt: '2026-10-19T12:00:00.000Z',
+      date: '2026-10-19',
+      goalId: 'goal-1',
+    };
+    await repositoryWithDb.save(base);
+    await repositoryWithDb.save({ ...base, id: 'sqlite-goal-late', startedAt: '2026-10-20T12:00:00.000Z', date: '2026-10-20' });
+    await repositoryWithDb.save({ ...base, id: 'sqlite-other-goal', goalId: 'goal-2' });
+    await repositoryWithDb.save({ ...base, id: 'sqlite-unlinked', goalId: undefined });
+
+    try {
+      const sessions = await repositoryWithDb.findByGoalIds(['goal-1', 'goal-1', 'missing']);
+      expect(sessions.map(session => session.id)).toEqual(['sqlite-goal-early', 'sqlite-goal-late']);
+      expect(await repositoryWithDb.findByGoalIds([])).toEqual([]);
+    } finally {
+      raw.close();
+    }
   });
 
   it('should find all sessions across multiple dates', async () => {

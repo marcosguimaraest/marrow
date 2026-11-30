@@ -345,13 +345,13 @@ const goalSteps: PlanningStep[] = [
     (state) => state.goalCategory === 'cat_study' && state.goalTitle === names.cycleGoal),
   actionStep('save-existing-goal-link-and-aggregate-focus', 'saveEdit', saveForm,
     (state) => goal(state, ids.cycleGoal)?.goal.milestoneId === ids.milestone
-      && goal(state, ids.cycleGoal)?.goal.categoryId === 'cat_study' && Number(state.cycleGoalProgress) === 20
+      && goal(state, ids.cycleGoal)?.goal.categoryId === 'cat_study' && Number(state.cycleGoalProgress) === 45
       && milestoneProgress(state, 2340, 3, 1)
       && milestone(state)?.linkedGoals.find((item) => item.goal.id === ids.cycleGoal)?.progress.accumulatedSec === 1080),
   ...editCycle('unlink'),
   keyStep('select-empty-goal-link', home, (state) => state.goalMilestone === ''),
   actionStep('unlink-preserves-goal-and-focus-history', 'saveEdit', saveForm,
-    (state) => !goal(state, ids.cycleGoal)?.goal.milestoneId && goal(state, ids.cycleGoal)?.progress.accumulatedSec === 480
+    (state) => !goal(state, ids.cycleGoal)?.goal.milestoneId && goal(state, ids.cycleGoal)?.progress.accumulatedSec === 1080
       && milestoneProgress(state, 1260, 2, 1)
       && !milestone(state)?.linkedGoals.some((item) => item.goal.id === ids.cycleGoal)),
   actionStep('filter-fixed-daily-goals', 'fixed', (state) => state.snapshot.filters.goals === 'FIXED'),

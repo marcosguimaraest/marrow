@@ -165,7 +165,13 @@ export class SqliteMilestoneRepository implements IMilestoneRepository {
       }
       this.memoryMilestones.set(id, updated);
       if (params.status && params.status !== existing.status) {
-        await this.goalRepo.updateStatusByMilestoneId(id, params.status);
+        try {
+          await this.goalRepo.updateStatusByMilestoneId(id, params.status);
+        } catch (error) {
+          // A falha na cascata não deve deixar o marco à frente das metas filhas.
+          this.memoryMilestones.set(id, existing);
+          throw error;
+        }
       }
       return updated;
     }
@@ -196,8 +202,17 @@ export class SqliteMilestoneRepository implements IMilestoneRepository {
       ]
     );
 
-    if (params.status && params.status !== existing.status) {
-      await this.goalRepo.updateStatusByMilestoneId(id, params.status);
+    if (params.status !== undefined && params.status !== existing.status) {
+      try {
+        await this.goalRepo.updateStatusByMilestoneId(id, params.status);
+      } catch (error) {
+        // Reverte o estado do marco para que uma nova tentativa repita a cascata.
+        await db.execute(
+          'UPDATE milestones SET status = $1, completed_at = $2 WHERE id = $3',
+          [existing.status, existing.completedAt ?? null, id]
+        );
+        throw error;
+      }
     }
 
     return {
@@ -226,7 +241,12 @@ export class SqliteMilestoneRepository implements IMilestoneRepository {
         completedAt: completedAt ?? undefined,
       };
       this.memoryMilestones.set(id, updated);
-      await this.goalRepo.updateStatusByMilestoneId(id, status);
+      try {
+        await this.goalRepo.updateStatusByMilestoneId(id, status);
+      } catch (error) {
+        this.memoryMilestones.set(id, existing);
+        throw error;
+      }
       return updated;
     }
 
@@ -238,7 +258,15 @@ export class SqliteMilestoneRepository implements IMilestoneRepository {
       [status, completedAt, id]
     );
 
-    await this.goalRepo.updateStatusByMilestoneId(id, status);
+    try {
+      await this.goalRepo.updateStatusByMilestoneId(id, status);
+    } catch (error) {
+      await db.execute(
+        'UPDATE milestones SET status = $1, completed_at = $2 WHERE id = $3',
+        [existing.status, existing.completedAt ?? null, id]
+      );
+      throw error;
+    }
 
     return {
       ...existing,

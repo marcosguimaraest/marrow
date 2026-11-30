@@ -69,8 +69,14 @@ export class InMemoryMilestoneRepository implements IMilestoneRepository {
 
     this.milestones.set(id, updated);
 
-    if (params.status && params.status !== existing.status) {
-      await this.goalRepo.updateStatusByMilestoneId(id, params.status);
+    if (params.status !== undefined && params.status !== existing.status) {
+      try {
+        await this.goalRepo.updateStatusByMilestoneId(id, params.status);
+      } catch (error) {
+        // A falha na cascata não deve deixar o marco à frente das metas filhas.
+        this.milestones.set(id, existing);
+        throw error;
+      }
     }
 
     return updated;
@@ -91,7 +97,12 @@ export class InMemoryMilestoneRepository implements IMilestoneRepository {
     this.milestones.set(id, updated);
 
     // Cascata explícita para todas as metas vinculadas
-    await this.goalRepo.updateStatusByMilestoneId(id, status);
+    try {
+      await this.goalRepo.updateStatusByMilestoneId(id, status);
+    } catch (error) {
+      this.milestones.set(id, existing);
+      throw error;
+    }
 
     return updated;
   }

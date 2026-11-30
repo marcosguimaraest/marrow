@@ -81,9 +81,7 @@ export function createGoalStore(
   }
 
   async function updateGoalStatus(id: string, status: GoalStatus): Promise<void> {
-    const today = getCurrentDate();
-    const completedAt = status === 'COMPLETED' ? `${today}T${new Date().toISOString().slice(11)}` : undefined;
-    await repository.updateStatus(id, status, completedAt);
+    await repository.updateStatus(id, status);
     if (status === 'COMPLETED' && currentState.selectedGoalId === id) {
       update(s => ({ ...s, selectedGoalId: null }));
     }

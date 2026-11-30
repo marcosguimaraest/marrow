@@ -20,6 +20,7 @@ export interface Goal {
   isActive?: boolean;
   createdAt: string;
   completedAt?: string;
+  completedLocalDate?: string; // YYYY-MM-DD no fuso local da conclusão
 }
 
 export interface GoalProgress {
@@ -93,27 +94,34 @@ export function calculateGoalProgress(
   targetDate?: string
 ): GoalProgress {
   let accumulatedSec = 0;
-  let targetDateFocusSec = 0;
+  let evaluationDateFocusSec = 0;
+
+  const evaluationDate = goal.type === 'FIXED_DAILY'
+    ? targetDate
+    : goal.type === 'DAILY' && isValidDateString(goal.date)
+      ? goal.date
+      : undefined;
 
   for (const session of sessions) {
     if (session.goalId === goal.id) {
       accumulatedSec += session.actualFocusSec;
-      if (targetDate && session.date === targetDate) {
-        targetDateFocusSec += session.actualFocusSec;
+      if (evaluationDate && session.date === evaluationDate) {
+        evaluationDateFocusSec += session.actualFocusSec;
       }
     }
   }
 
-  const focusForEvaluation = (goal.type === 'FIXED_DAILY' && targetDate)
-    ? targetDateFocusSec
-    : accumulatedSec;
+  const focusForEvaluation = evaluationDate ? evaluationDateFocusSec : accumulatedSec;
 
   const rawPercentage = (focusForEvaluation / Math.max(1, goal.targetDurationSec)) * 100;
 
   let isExplicitlyCompleted = false;
   if (goal.status === 'COMPLETED') {
     if (goal.type === 'FIXED_DAILY') {
-      isExplicitlyCompleted = targetDate ? Boolean(goal.completedAt?.startsWith(targetDate)) : true;
+      isExplicitlyCompleted = targetDate
+        ? goal.completedLocalDate === targetDate
+          || (!goal.completedLocalDate && legacyCompletedDate(goal.completedAt) === targetDate)
+        : true;
     } else {
       isExplicitlyCompleted = true;
     }
@@ -135,7 +143,7 @@ export function calculateGoalProgress(
   let formattedProgress: string;
   if (isCompleted) {
     formattedProgress = (goal.type === 'FIXED_DAILY' && targetDate)
-      ? formatDurationHuman(targetDateFocusSec)
+      ? formatDurationHuman(evaluationDateFocusSec)
       : formattedAccumulated;
   } else if (focusForEvaluation > 0) {
     const evalFormatted = formatDurationHuman(focusForEvaluation);
@@ -167,6 +175,9 @@ export function createGoalEntity(params: CreateGoalParams, now: Date = new Date(
     cycleId = normalizeCycleId(params.cycleId);
   }
 
+  const status = params.status || 'ACTIVE';
+  const completed = status === 'COMPLETED';
+
   return {
     id: params.id || `goal_${crypto.randomUUID()}`,
     title: params.title.trim(),
@@ -178,9 +189,11 @@ export function createGoalEntity(params: CreateGoalParams, now: Date = new Date(
     cycleId,
     milestoneId: params.milestoneId || undefined,
     colorTheme: params.colorTheme || 'FOREST',
-    status: params.status || 'ACTIVE',
+    status,
     isActive: true,
     createdAt: now.toISOString(),
+    completedAt: completed ? now.toISOString() : undefined,
+    completedLocalDate: completed ? getLocalDateString(now) : undefined,
   };
 }
 
@@ -212,6 +225,13 @@ export function updateGoalEntity(
     }
   }
 
+  const status = params.status !== undefined ? params.status : existing.status ?? 'ACTIVE';
+  const justCompleted = status === 'COMPLETED' && existing.status !== 'COMPLETED';
+  const completedAt = status === 'COMPLETED' ? (justCompleted ? now.toISOString() : existing.completedAt) : undefined;
+  const completedLocalDate = status === 'COMPLETED'
+    ? (justCompleted ? getLocalDateString(now) : existing.completedLocalDate)
+    : undefined;
+
   return {
     ...existing,
     title: params.title !== undefined ? params.title.trim() : existing.title,
@@ -223,13 +243,21 @@ export function updateGoalEntity(
     cycleId,
     milestoneId: params.milestoneId !== undefined ? (params.milestoneId || undefined) : existing.milestoneId,
     colorTheme: params.colorTheme !== undefined ? params.colorTheme : existing.colorTheme,
-    status: params.status !== undefined ? params.status : existing.status,
+    status,
+    completedAt,
+    completedLocalDate,
   };
 }
 
 export function isGoalVisibleOnDate(goal: Goal, date: string): boolean {
   if (goal.type === 'FIXED_DAILY' || goal.type === 'CYCLE') return true;
   return goal.type === 'DAILY' && isValidDateString(goal.date) && goal.date === date;
+}
+
+function legacyCompletedDate(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const prefix = value.slice(0, 10);
+  return isValidDateString(prefix) ? prefix : undefined;
 }
 
 function assertValidDailyDate(value: string): string {

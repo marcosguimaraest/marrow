@@ -26,8 +26,8 @@ export class SqliteSessionRepository implements ISessionRepository {
   private isTauri: boolean = false;
   private memoryFallback: Map<string, Session> = new Map();
 
-  constructor() {
-    this.isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  constructor(private readonly openDatabase?: () => Promise<any>) {
+    this.isTauri = !!openDatabase || (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window);
   }
 
   private async getDb(): Promise<any> {
@@ -37,8 +37,9 @@ export class SqliteSessionRepository implements ISessionRepository {
     if (!this.dbPromise) {
       this.dbPromise = (async () => {
         try {
-          const Database = (await import('@tauri-apps/plugin-sql')).default;
-          const db = await Database.load('sqlite:marrow.db');
+          const db = this.openDatabase
+            ? await this.openDatabase()
+            : await (await import('@tauri-apps/plugin-sql')).default.load('sqlite:marrow.db');
           await db.execute(CREATE_SESSIONS_TABLE_SQL);
           await this.migrateSchema(db);
           await this.reconcileDates(db);
@@ -137,6 +138,36 @@ export class SqliteSessionRepository implements ISessionRepository {
       [date]
     );
     return rows.map((r) => this.mapRowToSession(r));
+  }
+
+  async findByGoalIds(goalIds: string[]): Promise<Session[]> {
+    const ids = Array.from(new Set(goalIds.filter((id) => id.length > 0)));
+    if (ids.length === 0) return [];
+
+    const db = await this.getDb();
+    if (!db) {
+      this.loadFromLocalStorage();
+      const wanted = new Set(ids);
+      return Array.from(this.memoryFallback.values())
+        .filter((session) => session.goalId !== undefined && wanted.has(session.goalId))
+        .sort((a, b) => a.startedAt.localeCompare(b.startedAt))
+        .map((session) => ({ ...session }));
+    }
+
+    const rows: SqliteRow[] = [];
+    for (let offset = 0; offset < ids.length; offset += 500) {
+      const chunk = ids.slice(offset, offset + 500);
+      const placeholders = chunk.map((_, index) => `$${index + 1}`).join(', ');
+      const chunkRows: SqliteRow[] = await db.select(
+        `SELECT * FROM sessions WHERE goal_id IN (${placeholders}) ORDER BY started_at ASC`,
+        chunk
+      );
+      rows.push(...chunkRows);
+    }
+
+    return rows
+      .sort((a, b) => a.started_at.localeCompare(b.started_at))
+      .map((row) => this.mapRowToSession(row));
   }
 
   async findAll(): Promise<Session[]> {

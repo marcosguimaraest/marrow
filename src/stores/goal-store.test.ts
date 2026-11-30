@@ -11,7 +11,7 @@ describe('goalStore', () => {
 
   beforeEach(async () => {
     sessionRepo = new InMemorySessionRepository();
-    goalRepo = new InMemoryGoalRepository(sessionRepo);
+    goalRepo = new InMemoryGoalRepository(sessionRepo, () => new Date(2026, 9, 21, 12, 0, 0));
     await goalRepo.init();
     store = createGoalStore(goalRepo, () => '2026-10-21');
     await store.refresh();

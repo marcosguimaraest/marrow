@@ -1,5 +1,6 @@
 import type { IGoalRepository } from '../domain/goal-repository';
 import type { ISessionRepository } from '../domain/session-repository';
+import { getLocalDateString } from '../domain/date-utils';
 import {
   type Goal,
   type GoalStatus,
@@ -89,11 +90,16 @@ export class InMemoryGoalRepository implements IGoalRepository {
     await this.init();
     const existing = this.goals.get(id);
     if (!existing) throw new Error(`Goal not found: ${id}`);
-    const completedAt = status === 'COMPLETED' ? (completedAtStr || new Date().toISOString()) : undefined;
+    const now = this.now();
+    const completedAt = status === 'COMPLETED' ? (completedAtStr || now.toISOString()) : undefined;
+    const completedLocalDate = completedAt
+      ? getLocalDateString(completedAtStr ? new Date(completedAtStr) : now)
+      : undefined;
     const updated: Goal = {
       ...existing,
       status,
       completedAt,
+      completedLocalDate,
     };
     this.goals.set(id, updated);
     return updated;
@@ -101,39 +107,43 @@ export class InMemoryGoalRepository implements IGoalRepository {
 
   async updateStatusByMilestoneId(milestoneId: string, status: GoalStatus): Promise<void> {
     await this.init();
+    const now = this.now();
+    const completedAt = status === 'COMPLETED' ? now.toISOString() : undefined;
+    const completedLocalDate = completedAt ? getLocalDateString(now) : undefined;
     for (const goal of this.goals.values()) {
       if (goal.milestoneId === milestoneId && goal.isActive !== false) {
         goal.status = status;
-        if (status === 'COMPLETED') {
-          goal.completedAt = new Date().toISOString();
-        }
+        goal.completedAt = completedAt;
+        goal.completedLocalDate = completedLocalDate;
       }
     }
   }
 
   async findGoalsWithProgressForDate(date: string): Promise<GoalWithProgress[]> {
     await this.init();
-    const todaySessions = await this.sessionRepo.findTodaySessions(date);
-    const result: GoalWithProgress[] = [];
-
-    for (const goal of this.goals.values()) {
-      if (goal.isActive === false) continue;
+    const visibleGoals = Array.from(this.goals.values()).filter(goal =>
+      goal.isActive !== false
       // Metas arquivadas ou abandonadas não aparecem nas metas ativas do dia
-      if (goal.status === 'ARCHIVED' || goal.status === 'ABANDONED') continue;
-
+      && goal.status !== 'ARCHIVED'
+      && goal.status !== 'ABANDONED'
       // Include if:
       // 1. Goal is FIXED_DAILY (always active every day)
       // 2. Goal is DAILY and matching date (or created for today)
       // 3. Goal is CYCLE (active across the cycle)
-      if (
-        isGoalVisibleOnDate(goal, date)
-      ) {
-        const progress = calculateGoalProgress(goal, todaySessions, date);
-        result.push({ goal, progress });
-      }
-    }
+      && isGoalVisibleOnDate(goal, date)
+    );
+    const cycleGoalIds = visibleGoals.filter(goal => goal.type === 'CYCLE').map(goal => goal.id);
+    // O histórico em lote usa o índice de sessions.goal_id e só cobre as metas de
+    // ciclo visíveis. As sessões de hoje entram uma única vez nessa mesma leitura.
+    const [dateSessions, cycleSessions] = await Promise.all([
+      this.sessionRepo.findTodaySessions(date),
+      cycleGoalIds.length ? this.sessionRepo.findByGoalIds(cycleGoalIds) : Promise.resolve([]),
+    ]);
 
-    return result;
+    return visibleGoals.map(goal => ({
+      goal,
+      progress: calculateGoalProgress(goal, goal.type === 'CYCLE' ? cycleSessions : dateSessions, date),
+    }));
   }
 
   async createGoal(params: CreateGoalParams): Promise<Goal> {

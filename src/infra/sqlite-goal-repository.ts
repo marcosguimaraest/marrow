@@ -13,7 +13,7 @@ import {
 } from '../domain/goal';
 import { DEFAULT_GOAL_SEEDS } from './in-memory-goal-repository';
 import { CREATE_GOALS_TABLE_SQL } from './sqlite-schema';
-import { deriveLocalDateFromCreatedAt, isValidDateString } from '../domain/date-utils';
+import { deriveLocalDateFromCreatedAt, getLocalDateString, isValidDateString } from '../domain/date-utils';
 
 export interface GoalDatabase {
   execute(sql: string, params?: unknown[]): Promise<unknown>;
@@ -35,6 +35,7 @@ interface GoalRow {
   is_active?: number;
   created_at: string;
   completed_at: string | null;
+  completed_local_date?: string | null;
 }
 
 export class SqliteGoalRepository implements IGoalRepository {
@@ -60,6 +61,7 @@ export class SqliteGoalRepository implements IGoalRepository {
             await db.execute(CREATE_GOALS_TABLE_SQL);
             await migrateGoalsSchema(db);
             await repairLegacyDailyGoalDates(db);
+            await repairLegacyCompletedGoalDates(db);
             await seedDefaultGoals(db, this.now());
             return db;
           } catch (err) {
@@ -79,6 +81,7 @@ export class SqliteGoalRepository implements IGoalRepository {
           await db.execute(CREATE_GOALS_TABLE_SQL);
           await migrateGoalsSchema(db);
           await repairLegacyDailyGoalDates(db);
+          await repairLegacyCompletedGoalDates(db);
           await seedDefaultGoals(db, this.now());
           return db;
         } catch (err) {
@@ -143,7 +146,11 @@ export class SqliteGoalRepository implements IGoalRepository {
 
   async updateStatus(id: string, status: GoalStatus, completedAtStr?: string): Promise<Goal> {
     await this.init();
-    const completedAt = status === 'COMPLETED' ? (completedAtStr || new Date().toISOString()) : null;
+    const now = this.now();
+    const completedAt = status === 'COMPLETED' ? (completedAtStr || now.toISOString()) : null;
+    const completedLocalDate = completedAt
+      ? getLocalDateString(completedAtStr ? new Date(completedAtStr) : now)
+      : null;
     const db = await this.getDb();
     if (!db) {
       const existing = this.memoryGoals.get(id);
@@ -152,15 +159,22 @@ export class SqliteGoalRepository implements IGoalRepository {
         ...existing,
         status,
         completedAt: completedAt ?? undefined,
+        completedLocalDate: completedLocalDate ?? undefined,
       };
       this.memoryGoals.set(id, updated);
       return updated;
     }
 
     if (completedAt) {
-      await db.execute('UPDATE goals SET status = $1, completed_at = $2 WHERE id = $3', [status, completedAt, id]);
+      await db.execute(
+        'UPDATE goals SET status = $1, completed_at = $2, completed_local_date = $3 WHERE id = $4',
+        [status, completedAt, completedLocalDate, id]
+      );
     } else {
-      await db.execute('UPDATE goals SET status = $1, completed_at = NULL WHERE id = $2', [status, id]);
+      await db.execute(
+        'UPDATE goals SET status = $1, completed_at = NULL, completed_local_date = NULL WHERE id = $2',
+        [status, id]
+      );
     }
     const updated = await this.findById(id);
     if (!updated) throw new Error(`Goal not found after updateStatus: ${id}`);
@@ -169,28 +183,29 @@ export class SqliteGoalRepository implements IGoalRepository {
 
   async updateStatusByMilestoneId(milestoneId: string, status: GoalStatus): Promise<void> {
     await this.init();
+    const now = this.now();
+    const completedAt = status === 'COMPLETED' ? now.toISOString() : null;
+    const completedLocalDate = completedAt ? getLocalDateString(now) : null;
     const db = await this.getDb();
     if (!db) {
       for (const goal of this.memoryGoals.values()) {
         if (goal.milestoneId === milestoneId && goal.isActive !== false) {
           goal.status = status;
-          if (status === 'COMPLETED') {
-            goal.completedAt = new Date().toISOString();
-          }
+          goal.completedAt = completedAt ?? undefined;
+          goal.completedLocalDate = completedLocalDate ?? undefined;
         }
       }
       return;
     }
 
-    const completedAt = status === 'COMPLETED' ? new Date().toISOString() : null;
     if (completedAt) {
       await db.execute(
-        'UPDATE goals SET status = $1, completed_at = $2 WHERE milestone_id = $3 AND is_active != 0',
-        [status, completedAt, milestoneId]
+        'UPDATE goals SET status = $1, completed_at = $2, completed_local_date = $3 WHERE milestone_id = $4 AND is_active != 0',
+        [status, completedAt, completedLocalDate, milestoneId]
       );
     } else {
       await db.execute(
-        'UPDATE goals SET status = $1 WHERE milestone_id = $2 AND is_active != 0',
+        'UPDATE goals SET status = $1, completed_at = NULL, completed_local_date = NULL WHERE milestone_id = $2 AND is_active != 0',
         [status, milestoneId]
       );
     }
@@ -199,23 +214,25 @@ export class SqliteGoalRepository implements IGoalRepository {
   async findGoalsWithProgressForDate(date: string): Promise<GoalWithProgress[]> {
     await this.init();
     const allGoals = await this.findAll();
-    const todaySessions = await this.sessionRepo.findTodaySessions(date);
-
-    const result: GoalWithProgress[] = [];
-    for (const goal of allGoals) {
-      if (goal.isActive === false) continue;
+    const visibleGoals = allGoals.filter(goal =>
+      goal.isActive !== false
       // Metas arquivadas ou abandonadas não aparecem nas metas ativas do dia
-      if (goal.status === 'ARCHIVED' || goal.status === 'ABANDONED') continue;
+      && goal.status !== 'ARCHIVED'
+      && goal.status !== 'ABANDONED'
+      && isGoalVisibleOnDate(goal, date)
+    );
+    const cycleGoalIds = visibleGoals.filter(goal => goal.type === 'CYCLE').map(goal => goal.id);
+    // O histórico em lote usa o índice de sessions.goal_id e só cobre as metas de
+    // ciclo visíveis. As sessões de hoje entram uma única vez nessa mesma leitura.
+    const [dateSessions, cycleSessions] = await Promise.all([
+      this.sessionRepo.findTodaySessions(date),
+      cycleGoalIds.length ? this.sessionRepo.findByGoalIds(cycleGoalIds) : Promise.resolve([]),
+    ]);
 
-      if (
-        isGoalVisibleOnDate(goal, date)
-      ) {
-        const progress = calculateGoalProgress(goal, todaySessions, date);
-        result.push({ goal, progress });
-      }
-    }
-
-    return result;
+    return visibleGoals.map(goal => ({
+      goal,
+      progress: calculateGoalProgress(goal, goal.type === 'CYCLE' ? cycleSessions : dateSessions, date),
+    }));
   }
 
   async createGoal(params: CreateGoalParams): Promise<Goal> {
@@ -229,8 +246,8 @@ export class SqliteGoalRepository implements IGoalRepository {
 
     await db.execute(
       `INSERT INTO goals (
-        id, title, description, category_id, type, target_duration_sec, date, cycle_id, milestone_id, color_theme, status, is_active, created_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1, $12)`,
+        id, title, description, category_id, type, target_duration_sec, date, cycle_id, milestone_id, color_theme, status, is_active, created_at, completed_at, completed_local_date
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1, $12, $13, $14)`,
       [
         entity.id,
         entity.title,
@@ -244,6 +261,8 @@ export class SqliteGoalRepository implements IGoalRepository {
         entity.colorTheme || 'FOREST',
         entity.status ?? 'ACTIVE',
         entity.createdAt,
+        entity.completedAt ?? null,
+        entity.completedLocalDate ?? null,
       ]
     );
 
@@ -268,8 +287,9 @@ export class SqliteGoalRepository implements IGoalRepository {
     await db.execute(
       `UPDATE goals SET
         title = $1, description = $2, category_id = $3, type = $4,
-        target_duration_sec = $5, date = $6, cycle_id = $7, milestone_id = $8, status = $9, color_theme = $10
-      WHERE id = $11`,
+        target_duration_sec = $5, date = $6, cycle_id = $7, milestone_id = $8, status = $9, color_theme = $10,
+        completed_at = $11, completed_local_date = $12
+      WHERE id = $13`,
       [
         updated.title,
         updated.description ?? null,
@@ -281,6 +301,8 @@ export class SqliteGoalRepository implements IGoalRepository {
         updated.milestoneId ?? null,
         updated.status ?? 'ACTIVE',
         updated.colorTheme ?? 'FOREST',
+        updated.completedAt ?? null,
+        updated.completedLocalDate ?? null,
         id,
       ]
     );
@@ -323,6 +345,7 @@ export class SqliteGoalRepository implements IGoalRepository {
       isActive: r.is_active !== undefined ? r.is_active !== 0 : true,
       createdAt: r.created_at,
       completedAt: r.completed_at ?? undefined,
+      completedLocalDate: r.completed_local_date ?? undefined,
     };
   }
 }
@@ -344,6 +367,9 @@ export async function migrateGoalsSchema(db: GoalDatabase): Promise<void> {
   }
   if (!cols.has('completed_at')) {
     await db.execute('ALTER TABLE goals ADD COLUMN completed_at TEXT');
+  }
+  if (!cols.has('completed_local_date')) {
+    await db.execute('ALTER TABLE goals ADD COLUMN completed_local_date TEXT');
   }
   await db.execute('CREATE INDEX IF NOT EXISTS idx_goals_milestone_id ON goals (milestone_id)');
   await db.execute('CREATE INDEX IF NOT EXISTS idx_goals_status ON goals (status)');
@@ -374,6 +400,28 @@ export async function repairLegacyDailyGoalDates(db: GoalDatabase): Promise<void
   }
 }
 
+/**
+ * Materializa uma única vez o dia civil local das conclusões legadas a partir
+ * do prefixo de data do completed_at gravado. Preserva o instante original e
+ * nunca reescreve um dia já materializado.
+ */
+export async function repairLegacyCompletedGoalDates(db: GoalDatabase): Promise<void> {
+  const rows: Array<{ id: string; completed_at: string | null; completed_local_date: string | null }> = await db.select(
+    "SELECT id, completed_at, completed_local_date FROM goals WHERE status = 'COMPLETED'"
+  );
+
+  for (const row of rows) {
+    if (isValidDateString(row.completed_local_date)) continue;
+
+    const prefix = typeof row.completed_at === 'string' ? row.completed_at.trim().slice(0, 10) : '';
+    if (isValidDateString(prefix)) {
+      await db.execute('UPDATE goals SET completed_local_date = $1 WHERE id = $2', [prefix, row.id]);
+    } else if (row.completed_local_date !== null) {
+      await db.execute('UPDATE goals SET completed_local_date = NULL WHERE id = $1', [row.id]);
+    }
+  }
+}
+
 export async function seedDefaultGoals(db: GoalDatabase, now: Date = new Date()): Promise<void> {
   for (const seed of DEFAULT_GOAL_SEEDS) {
     const existing = await db.select(
@@ -384,8 +432,8 @@ export async function seedDefaultGoals(db: GoalDatabase, now: Date = new Date())
       const entity = createGoalEntity(seed, now);
       await db.execute(
         `INSERT INTO goals (
-          id, title, description, category_id, type, target_duration_sec, date, cycle_id, milestone_id, color_theme, status, is_active, created_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1, $12)`,
+          id, title, description, category_id, type, target_duration_sec, date, cycle_id, milestone_id, color_theme, status, is_active, created_at, completed_at, completed_local_date
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1, $12, $13, $14)`,
         [
           entity.id,
           entity.title,
@@ -399,6 +447,8 @@ export async function seedDefaultGoals(db: GoalDatabase, now: Date = new Date())
           entity.colorTheme ?? 'FOREST',
           entity.status ?? 'ACTIVE',
           entity.createdAt,
+          entity.completedAt ?? null,
+          entity.completedLocalDate ?? null,
         ]
       );
     }

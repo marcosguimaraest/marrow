@@ -128,7 +128,9 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
     expect(target.querySelector('[aria-label="Alocação do ciclo em relação ao saldo de hoje"]')?.getAttribute('aria-valuetext')).toContain('2h 30m alocadas no ciclo');
     await click('Abrir menu da meta: Refatoração Arquitetura DataStore');
     await click('CONCLUIR META');
-    expect((await harness.goals.findById('goal_seed_1'))?.completedAt).toMatch(new RegExp(`^${getLocalDateString()}`));
+    const completedGoal = await harness.goals.findById('goal_seed_1');
+    expect(completedGoal?.completedAt).toBeDefined();
+    expect(completedGoal?.completedLocalDate).toBe(getLocalDateString());
     expect(target.querySelector('[aria-label="Planejamento"] header')?.textContent).toContain('4 ATIVAS');
     toggle.click(); await settle();
     expect(toggle.textContent).toContain('METAS & MARCOS (4)');
@@ -338,6 +340,56 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
     expect(get(harness.goalStore).selectedGoalId).toBeNull();
     expect(target.querySelector('[data-testid="timer-display"]')?.textContent).toContain('45:00');
     target.querySelectorAll<HTMLButtonElement>('.mode-btn').forEach(preset => expect(preset.disabled).toBe(false));
+  });
+
+  it('shows the fixture cycle balance across yesterday and today and keeps it after unlinking the milestone', async () => {
+    const previousDate = new Date(); previousDate.setDate(previousDate.getDate() - 1);
+    const yesterday = getLocalDateString(previousDate);
+    const today = getLocalDateString();
+    await harness.sessions.save({
+      ...(await harness.sessions.findById('past'))!,
+      id: 'past',
+      date: yesterday,
+      startedAt: `${yesterday}T12:00:00.000Z`,
+      actualFocusSec: 600,
+      goalId: 'target',
+    });
+    await harness.sessions.save({
+      id: 'cycle-fixture-today',
+      mission: 'Foco de hoje no ciclo',
+      territory: 'ESTUDO_LEITURA',
+      plannedDurationSec: 480,
+      actualFocusSec: 480,
+      pauseDurationSec: 0,
+      shieldEnabled: true,
+      status: 'COMPLETED',
+      startedAt: `${today}T12:00:00.000Z`,
+      completedAt: `${today}T12:08:00.000Z`,
+      date: today,
+      categoryId: 'cat_study',
+      goalId: 'target',
+    });
+    await harness.goals.updateGoal('target', { targetDurationSec: 2400 });
+
+    await render(); await click('CICLOS');
+    const card = target.querySelector<HTMLElement>('[data-goal-id="target"]')!;
+    expect(card.textContent).toContain('18m / 40m');
+    card.querySelector<HTMLElement>('[role="button"]')!.click(); await settle();
+    expect(button('INICIAR FOCO (22 MIN)')).toBeDefined();
+    expect(target.querySelector('[data-testid="timer-display"]')?.textContent).toContain('22:00');
+
+    await click('Abrir menu da meta: Estudar arquitetura'); await click('EDITAR META');
+    const milestoneSelect = target.querySelector<HTMLSelectElement>('#goal-ms-select')!;
+    expect(milestoneSelect.value).toBe(milestoneId);
+    milestoneSelect.value = '';
+    milestoneSelect.dispatchEvent(new Event('change', { bubbles: true })); await settle();
+    await click('Salvar Alterações');
+
+    expect((await harness.goals.findById('target'))?.milestoneId).toBeUndefined();
+    const unlinkedCard = target.querySelector<HTMLElement>('[data-goal-id="target"]')!;
+    expect(unlinkedCard.textContent).toContain('18m / 40m');
+    expect(button('INICIAR FOCO (22 MIN)')).toBeDefined();
+    expect(target.querySelector('[data-testid="timer-display"]')?.textContent).toContain('22:00');
   });
 
   it('clears a selected target when refreshed progress reaches completion', async () => {

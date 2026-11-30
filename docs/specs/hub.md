@@ -41,7 +41,9 @@ O drawer recebe listas completas e filtra metas `ALL/FIXED/DAILY/CYCLE` e marcos
 
 Menus permitem selecionar, concluir/reabrir, editar/desativar metas; vincular metas, editar, alterar status ou desativar marcos. Os modais existentes mantêm a guarda reativa de abertura em bloco único.
 
-A contagem de metas ativas usa o progresso contextual do dia, incluindo metas fixas diárias concluídas ontem. Metas históricas exibidas dentro de marcos podem ser reabertas pelo menu mesmo quando não pertencem à lista de hoje; a atualização também recalcula o progresso do marco.
+A contagem de metas ativas usa o progresso avaliado para o dia consultado: uma meta fixa diária concluída ontem volta a pendente hoje, sem apagar o esforço histórico. Metas históricas exibidas dentro de marcos podem ser reabertas pelo menu mesmo quando não pertencem à lista de hoje; a atualização também recalcula o progresso do marco.
+
+Metas `CYCLE` mostram o acumulado histórico de todas as sessões ligadas ao seu ID e usam esse total no percentual e na duração restante do alvo (por exemplo, 600 s de ontem mais 480 s de hoje em um alvo de 2400 s resultam em 45% e `INICIAR FOCO (22 MIN)`). Vincular ou desvincular o marco preserva esse saldo.
 
 A alocação soma durações alvo de metas `CYCLE` ativas e não concluídas. O saldo é o disponível **hoje** em `dailyStatsStore`. A barra compara esses valores com limite visual de 100%; não representa capacidade persistida de ciclo.
 

@@ -62,6 +62,23 @@ describe('InMemorySessionRepository (TDD)', () => {
     expect(all.map((s) => s.id)).toEqual(['s-1', 's-2', 's-3']);
   });
 
+  it('should find sessions for the given goal ids only, in chronological order', async () => {
+    const laterGoalSession = { ...mockSession, id: 'goal-later', date: '2026-10-20', startedAt: '2026-10-20T12:00:00.000Z', goalId: 'goal-1' };
+    const earlierGoalSession = { ...mockSession, id: 'goal-earlier', date: '2026-10-19', startedAt: '2026-10-19T12:00:00.000Z', goalId: 'goal-1' };
+    const otherGoalSession = { ...mockSession, id: 'goal-other', date: '2026-10-20', startedAt: '2026-10-20T09:00:00.000Z', goalId: 'goal-2' };
+    const unlinkedSession = { ...mockSession, id: 'unlinked', date: '2026-10-20', startedAt: '2026-10-20T08:00:00.000Z', goalId: undefined };
+
+    await repository.save(laterGoalSession);
+    await repository.save(earlierGoalSession);
+    await repository.save(otherGoalSession);
+    await repository.save(unlinkedSession);
+
+    const sessions = await repository.findByGoalIds(['goal-1', 'missing']);
+
+    expect(sessions.map(session => session.id)).toEqual(['goal-earlier', 'goal-later']);
+    expect(await repository.findByGoalIds([])).toEqual([]);
+  });
+
   it('should update an existing session', async () => {
     const activeSession: Session = {
       ...mockSession,
