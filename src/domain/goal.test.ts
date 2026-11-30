@@ -417,4 +417,57 @@ describe('Goal horizon metadata contract', () => {
 
     expect(() => updateGoalEntity(moved, { date: '2026-12-32' }, fixedNow)).toThrow(/data/i);
   });
+
+  it('rejects an explicit null DAILY date on create, edit and conversion', () => {
+    expect(() => createGoalEntity({
+      title: 'Anular data',
+      categoryId: 'cat_dev',
+      type: 'DAILY',
+      targetDurationSec: 1800,
+      date: null as unknown as string,
+    }, fixedNow)).toThrow(/data/i);
+
+    const daily: Goal = {
+      id: 'goal_null_edit',
+      title: 'Diária histórica',
+      categoryId: 'cat_dev',
+      type: 'DAILY',
+      targetDurationSec: 1800,
+      date: '2026-10-21',
+      createdAt: fixedNow.toISOString(),
+    };
+
+    expect(() => updateGoalEntity(daily, { date: null }, fixedNow)).toThrow(/data/i);
+    expect(daily.date).toBe('2026-10-21');
+
+    const fixed: Goal = {
+      id: 'goal_null_convert',
+      title: 'Fixa',
+      categoryId: 'cat_dev',
+      type: 'FIXED_DAILY',
+      targetDurationSec: 1800,
+      createdAt: fixedNow.toISOString(),
+    };
+
+    expect(() => updateGoalEntity(fixed, { type: 'DAILY', date: null }, fixedNow)).toThrow(/data/i);
+    expect(fixed.date).toBeUndefined();
+    expect(fixed.type).toBe('FIXED_DAILY');
+  });
+
+  it('preserves an opaque cycle identifier byte-for-byte on ordinary edits', () => {
+    const opaque = '  cycle 08 opaco  ';
+    const existing: Goal = {
+      id: 'goal_opaque_cycle',
+      title: 'Ciclo opaco',
+      categoryId: 'cat_dev',
+      type: 'CYCLE',
+      targetDurationSec: 1800,
+      cycleId: opaque,
+      createdAt: fixedNow.toISOString(),
+    };
+
+    const updated = updateGoalEntity(existing, { title: 'Renomeado' }, fixedNow);
+    expect(updated.cycleId).toBe(opaque);
+    expect(updated.cycleId).toHaveLength(opaque.length);
+  });
 });

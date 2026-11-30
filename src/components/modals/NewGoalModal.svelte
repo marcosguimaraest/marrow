@@ -1,6 +1,6 @@
 <script lang="ts">
   import { categoryStore, goalStore, milestoneStore } from '../../stores';
-  import type { Goal, GoalType, GoalColorTheme } from '../../domain/goal';
+  import type { Goal, GoalType, GoalColorTheme, UpdateGoalParams } from '../../domain/goal';
   import { getLocalDateString } from '../../domain/date-utils';
 
   export let isOpen: boolean = false;
@@ -83,25 +83,24 @@
 
     try {
       const typeChanged = goalToEdit ? goalToEdit.type !== selectedType : false;
-      const date = selectedType === 'DAILY'
-        ? (!goalToEdit || typeChanged ? getLocalDateString() : goalToEdit.date)
-        : undefined;
-      const cycleId = selectedType === 'CYCLE'
-        ? (goalToEdit && goalToEdit.type === 'CYCLE' ? goalToEdit.cycleId : undefined)
-        : undefined;
 
       if (goalToEdit) {
-        await goalStore.updateGoal(goalToEdit.id, {
+        // Uma edição comum omite data e ciclo para que o domínio preserve o
+        // horizonte gravado byte a byte, inclusive IDs opacos e datas legadas.
+        const params: UpdateGoalParams = {
           title: title.trim(),
           description: description.trim() || undefined,
           categoryId: selectedCategoryId,
           type: selectedType,
           targetDurationSec: targetMinutes * 60,
-          date,
-          cycleId,
           milestoneId: selectedMilestoneId !== null ? selectedMilestoneId : null,
           colorTheme: selectedColorTheme,
-        });
+        };
+        if (typeChanged) {
+          params.date = selectedType === 'DAILY' ? getLocalDateString() : undefined;
+          params.cycleId = undefined;
+        }
+        await goalStore.updateGoal(goalToEdit.id, params);
       } else {
         await goalStore.createGoal({
           title: title.trim(),
@@ -109,8 +108,7 @@
           categoryId: selectedCategoryId,
           type: selectedType,
           targetDurationSec: targetMinutes * 60,
-          date,
-          cycleId,
+          date: selectedType === 'DAILY' ? getLocalDateString() : undefined,
           milestoneId: selectedMilestoneId || undefined,
           colorTheme: selectedColorTheme,
         });

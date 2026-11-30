@@ -179,33 +179,36 @@ describe('NewGoalModal SC7-A1', () => {
     expect(converted.date).toBeUndefined();
   });
 
-  it('preserves an existing cycle identifier and an existing daily date on ordinary edits', async () => {
-    const editCycle = { id: 'goal-edit-cycle', title: 'Ciclo 08', categoryId: 'cat-dev', type: 'CYCLE', targetDurationSec: 3600, cycleId: 'cycle_08' } as any;
+  it('omits horizon metadata on ordinary edits so IDs and dates stay untouched', async () => {
+    const editCycle = { id: 'goal-edit-cycle', title: 'Ciclo 08', categoryId: 'cat-dev', type: 'CYCLE', targetDurationSec: 3600, cycleId: '  cycle 08 opaco  ' } as any;
     await render({ goalToEdit: editCycle });
     setInput('#goal-title-input', 'Ciclo 08 renomeado');
     button('Salvar Alterações').click();
     await settle();
-    expect(updateGoal).toHaveBeenCalledWith('goal-edit-cycle', expect.objectContaining({
-      type: 'CYCLE', cycleId: 'cycle_08', date: undefined,
-    }));
+    const cycleCall = updateGoal.mock.calls[0][1];
+    expect(cycleCall).toMatchObject({ type: 'CYCLE' });
+    expect(cycleCall).not.toHaveProperty('cycleId');
+    expect(cycleCall).not.toHaveProperty('date');
 
     updateGoal.mockClear();
     const editDaily = { id: 'goal-edit-daily', title: 'Diária histórica', categoryId: 'cat-dev', type: 'DAILY', targetDurationSec: 3600, date: '2026-10-21' } as any;
     await render({ goalToEdit: editDaily });
     button('Salvar Alterações').click();
     await settle();
-    expect(updateGoal).toHaveBeenCalledWith('goal-edit-daily', expect.objectContaining({
-      type: 'DAILY', date: '2026-10-21', cycleId: undefined,
-    }));
+    const dailyCall = updateGoal.mock.calls[0][1];
+    expect(dailyCall).toMatchObject({ type: 'DAILY' });
+    expect(dailyCall).not.toHaveProperty('date');
+    expect(dailyCall).not.toHaveProperty('cycleId');
 
     updateGoal.mockClear();
     const legacyDaily = { id: 'goal-edit-legacy-daily', title: 'Diária sem data', categoryId: 'cat-dev', type: 'DAILY', targetDurationSec: 3600 } as any;
     await render({ goalToEdit: legacyDaily });
     button('Salvar Alterações').click();
     await settle();
-    expect(updateGoal).toHaveBeenCalledWith('goal-edit-legacy-daily', expect.objectContaining({
-      type: 'DAILY', date: undefined,
-    }));
+    const legacyCall = updateGoal.mock.calls[0][1];
+    expect(legacyCall).toMatchObject({ type: 'DAILY' });
+    expect(legacyCall).not.toHaveProperty('date');
+    expect(legacyCall).not.toHaveProperty('cycleId');
   });
 
   it('uses the local operation day when converting a horizon to DAILY and clears the old date on CYCLE', async () => {

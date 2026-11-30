@@ -208,3 +208,31 @@ describe('Goal seed creation parity', () => {
     }
   });
 });
+
+describe('SQLite opaque cycle identifier preservation', () => {
+  it('keeps a legacy cycle identifier with surrounding spaces byte-for-byte on an ordinary edit', async () => {
+    const harness = openAdapter();
+    try {
+      await harness.adapter.execute(CREATE_GOALS_TABLE_SQL);
+      await migrateGoalsSchema(harness.adapter);
+
+      const opaque = '  cycle 08 opaco  ';
+      await harness.adapter.execute(
+        `INSERT INTO goals (id, title, category_id, type, target_duration_sec, cycle_id, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        ['opaque_cycle', 'Ciclo opaco', 'cat_dev', 'CYCLE', 1800, opaque, FIXED_NOW.toISOString()]
+      );
+
+      const repo = new SqliteGoalRepository(new InMemorySessionRepository(), () => FIXED_NOW, harness.adapter);
+      await repo.init();
+
+      const updated = await repo.updateGoal('opaque_cycle', { title: 'Ciclo renomeado' });
+      expect(updated.cycleId).toBe(opaque);
+
+      const row = await harness.adapter.select('SELECT cycle_id FROM goals WHERE id = $1', ['opaque_cycle']);
+      expect(row[0].cycle_id).toBe(opaque);
+    } finally {
+      harness.close();
+    }
+  });
+});

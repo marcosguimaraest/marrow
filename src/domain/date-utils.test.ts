@@ -44,6 +44,18 @@ describe('DateUtils (TDD)', () => {
     const expected = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     expect(getLocalDateString()).toBe(expected);
   });
+
+  it('keeps four-digit local years, including year 0001', () => {
+    const year1 = new Date(0);
+    year1.setFullYear(1, 0, 1);
+    year1.setHours(12, 0, 0, 0);
+    expect(getLocalDateString(year1)).toBe('0001-01-01');
+
+    const year99 = new Date(0);
+    year99.setFullYear(99, 11, 31);
+    year99.setHours(12, 0, 0, 0);
+    expect(getLocalDateString(year99)).toBe('0099-12-31');
+  });
 });
 
 describe('Goal civil date validation', () => {
@@ -61,6 +73,20 @@ describe('Goal civil date validation', () => {
     expect(isValidDateString('')).toBe(false);
     expect(isValidDateString(null)).toBe(false);
     expect(isValidDateString(undefined)).toBe(false);
+  });
+
+  it('applies the real leap-year rule across years 0000-0099', () => {
+    // Anos 0-99 não sofrem o deslocamento para 1900-1999: 0000 é bissexto
+    // (divisível por 400), 0001 e 0099 não, e 0100 deixa de ser bissexto.
+    expect(isValidDateString('0000-02-29')).toBe(true);
+    expect(isValidDateString('0004-02-29')).toBe(true);
+    expect(isValidDateString('0096-02-29')).toBe(true);
+    expect(isValidDateString('0000-01-01')).toBe(true);
+    expect(isValidDateString('0001-02-29')).toBe(false);
+    expect(isValidDateString('0099-02-29')).toBe(false);
+    expect(isValidDateString('0099-12-31')).toBe(true);
+    expect(isValidDateString('0100-02-29')).toBe(false);
+    expect(isValidDateString('0000-02-30')).toBe(false);
   });
 });
 
@@ -83,5 +109,22 @@ describe('Legacy goal date derivation', () => {
     expect(deriveLocalDateFromCreatedAt('not-a-date')).toBeNull();
     expect(deriveLocalDateFromCreatedAt('2026-02-30T00:00:00.000Z')).toBeNull();
     expect(deriveLocalDateFromCreatedAt('2026-13-01T00:00:00.000Z')).toBeNull();
+  });
+
+  it('rejects loose legacy text that is neither a civil date nor an unambiguous timestamp', () => {
+    // `new Date('0')` viraria 2000-01-01 e `new Date('2026')` viraria 01/01.
+    expect(deriveLocalDateFromCreatedAt('0')).toBeNull();
+    expect(deriveLocalDateFromCreatedAt('2026')).toBeNull();
+    expect(deriveLocalDateFromCreatedAt('2026-10')).toBeNull();
+    expect(deriveLocalDateFromCreatedAt('2026-10-05 15:00:00')).toBeNull();
+    expect(deriveLocalDateFromCreatedAt('2026-10-05T15:00:00')).toBeNull();
+  });
+
+  it('accepts an unambiguous timestamp that carries its own zone', () => {
+    const utc = '2026-11-30T02:30:00.000Z';
+    expect(deriveLocalDateFromCreatedAt(utc)).toBe(getLocalDateString(new Date(utc)));
+
+    const offset = '2026-11-30T02:30:00-03:00';
+    expect(deriveLocalDateFromCreatedAt(offset)).toBe(getLocalDateString(new Date(offset)));
   });
 });

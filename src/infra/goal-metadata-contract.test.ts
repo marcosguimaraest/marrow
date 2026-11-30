@@ -192,6 +192,45 @@ describe.each(factories)('Goal metadata contract (%s)', (_name, createHarness) =
     expect(persisted?.title).toBe('Diária com data explícita');
   });
 
+  it('rejects an explicit null DAILY date on create, edit and conversion before writing', async () => {
+    await expect(harness.repo.createGoal({
+      id: 'contract_null_create',
+      title: 'Anular criação',
+      categoryId: 'cat_dev',
+      type: 'DAILY',
+      targetDurationSec: 1800,
+      date: null as unknown as string,
+    })).rejects.toThrow(/data/i);
+    expect(await harness.repo.findById('contract_null_create')).toBeNull();
+
+    const daily = await harness.repo.createGoal({
+      id: 'contract_null_edit',
+      title: 'Diária com data',
+      categoryId: 'cat_dev',
+      type: 'DAILY',
+      targetDurationSec: 1800,
+      date: '2026-10-21',
+    });
+
+    await expect(harness.repo.updateGoal(daily.id, { date: null })).rejects.toThrow(/data/i);
+    const afterEdit = await harness.repo.findById(daily.id);
+    expect(afterEdit?.date).toBe('2026-10-21');
+    expect(afterEdit?.title).toBe('Diária com data');
+
+    const fixed = await harness.repo.createGoal({
+      id: 'contract_null_convert',
+      title: 'Fixa para anular',
+      categoryId: 'cat_dev',
+      type: 'FIXED_DAILY',
+      targetDurationSec: 1800,
+    });
+
+    await expect(harness.repo.updateGoal(fixed.id, { type: 'DAILY', date: null })).rejects.toThrow(/data/i);
+    const afterConvert = await harness.repo.findById(fixed.id);
+    expect(afterConvert?.type).toBe('FIXED_DAILY');
+    expect(afterConvert?.date).toBeUndefined();
+  });
+
   it('lists DAILY goals only on their exact valid date while recurring horizons stay visible', async () => {
     const daily = await harness.repo.createGoal({
       id: 'contract_daily_visibility',

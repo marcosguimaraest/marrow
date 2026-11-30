@@ -208,7 +208,9 @@ export function updateGoalEntity(
   let date: string | undefined;
   if (type === 'DAILY') {
     if (params.date !== undefined) {
-      date = params.date === null ? undefined : assertValidDailyDate(params.date);
+      // `date: null` não apaga a data de uma meta que exige data: falha antes
+      // da gravação, em vez de zerar e ser redatada ao dia de criação depois.
+      date = assertValidDailyDate(params.date);
     } else if (!typeChanged && existing.type === 'DAILY') {
       date = existing.date;
     } else {
@@ -260,7 +262,10 @@ function legacyCompletedDate(value: string | undefined): string | undefined {
   return isValidDateString(prefix) ? prefix : undefined;
 }
 
-function assertValidDailyDate(value: string): string {
+function assertValidDailyDate(value: unknown): string {
+  if (typeof value !== 'string') {
+    throw new Error(`Data diária inválida: ${String(value)}`);
+  }
   const trimmed = value.trim();
   if (!isValidDateString(trimmed)) {
     throw new Error(`Data diária inválida: ${value}`);
