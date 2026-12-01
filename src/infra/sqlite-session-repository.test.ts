@@ -375,4 +375,131 @@ describe('SqliteSessionRepository - local date partitions across restarts', () =
     expect(loaded?.date).toBe('2026-10-20');
     expect(loaded?.actualFocusSec).toBe(2700);
   });
+
+  it('leaves a goal-linked local partition untouched on the first upgrade run after travel', async () => {
+    const dbPath = join(tempDir, 'goal-linked-first-upgrade.db');
+    const seed = openFileDatabase(dbPath);
+    await seed.db.execute(CREATE_SESSIONS_TABLE_SQL);
+    await seed.db.execute('ALTER TABLE sessions ADD COLUMN goal_id TEXT');
+    // 13:00 UTC on 2026-11-30 is 10:00 on 2026-11-30 in Sao Paulo, so the
+    // correct local partition coincides with the UTC day: the ambiguous shape.
+    await seed.db.execute(
+      `INSERT INTO sessions (
+        id, mission, territory, planned_duration_sec, actual_focus_sec,
+        pause_duration_sec, shield_enabled, status, started_at, date, goal_id
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [
+        'goal-linked-first-upgrade',
+        'Sessão com meta',
+        'TRABALHO_PROFUNDO',
+        600,
+        600,
+        0,
+        1,
+        'COMPLETED',
+        '2026-11-30T13:00:00.000Z',
+        '2026-11-30',
+        'goal_daily_partition',
+      ]
+    );
+    await seed.db.execute(
+      `INSERT INTO sessions (
+        id, mission, territory, planned_duration_sec, actual_focus_sec,
+        pause_duration_sec, shield_enabled, status, started_at, date
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      ['legacy-no-goal-first-upgrade', 'Legado sem meta', 'TRABALHO_PROFUNDO', 2700, 2700, 0, 1, 'COMPLETED', '2026-10-21T13:00:00.000Z', '2026-10-21']
+    );
+    seed.close();
+
+    // The migration has never run yet; the first launch happens in Auckland.
+    setTimeZone('Pacific/Auckland');
+    const first = openFileDatabase(dbPath);
+    const firstRepository = new SqliteSessionRepository(async () => first.db);
+    const linked = await firstRepository.findById('goal-linked-first-upgrade');
+    expect(linked?.date).toBe('2026-11-30');
+    expect(linked?.actualFocusSec).toBe(600);
+    // Genuine legacy rows without goal linkage are still repaired once.
+    expect((await firstRepository.findById('legacy-no-goal-first-upgrade'))?.date).toBe('2026-10-22');
+    first.close();
+
+    setTimeZone('UTC');
+    const second = openFileDatabase(dbPath);
+    const secondRepository = new SqliteSessionRepository(async () => second.db);
+    expect((await secondRepository.findById('goal-linked-first-upgrade'))?.date).toBe('2026-11-30');
+    second.close();
+  });
+
+  it('runs the localStorage date migration on the first normal read without an explicit reconcileDates call', async () => {
+    const storage = installLocalStorage();
+    storage.set('marrow_sessions_backup', JSON.stringify([legacyUtcSession('lazy-read-legacy')]));
+
+    setTimeZone('America/Sao_Paulo');
+    const repository = new SqliteSessionRepository();
+    const loaded = await repository.findById('lazy-read-legacy');
+    expect(loaded?.date).toBe('2026-10-20');
+    expect(loaded?.actualFocusSec).toBe(2700);
+
+    const persisted = JSON.parse(storage.get('marrow_sessions_backup') ?? '[]');
+    expect(persisted.find((session: Session) => session.id === 'lazy-read-legacy')?.date).toBe('2026-10-20');
+    expect(storage.get('marrow_sessions_date_partition_migration_v1')).toBe('1');
+
+    // A new instance in another timezone must not rewrite the repaired partition.
+    setTimeZone('UTC');
+    const reopened = new SqliteSessionRepository();
+    expect((await reopened.findById('lazy-read-legacy'))?.date).toBe('2026-10-20');
+  });
+
+  it('migrates persisted legacy sessions before the first fallback write instead of overwriting them', async () => {
+    const storage = installLocalStorage();
+    storage.set('marrow_sessions_backup', JSON.stringify([legacyUtcSession('lazy-write-legacy')]));
+
+    setTimeZone('America/Sao_Paulo');
+    const repository = new SqliteSessionRepository();
+    await repository.save({
+      ...legacyUtcSession('lazy-write-new'),
+      id: 'lazy-write-new',
+      startedAt: '2026-11-30T13:00:00.000Z',
+      date: '2026-11-30',
+      actualFocusSec: 120,
+    });
+
+    const persisted = JSON.parse(storage.get('marrow_sessions_backup') ?? '[]');
+    const legacy = persisted.find((session: Session) => session.id === 'lazy-write-legacy');
+    expect(legacy?.date).toBe('2026-10-20');
+    expect(legacy?.actualFocusSec).toBe(2700);
+    expect(persisted.some((session: Session) => session.id === 'lazy-write-new')).toBe(true);
+    expect(storage.get('marrow_sessions_date_partition_migration_v1')).toBe('1');
+  });
+
+  it('does not reassign a goal-linked session when the lazy fallback migration first runs after travel', async () => {
+    const storage = installLocalStorage();
+    storage.set('marrow_sessions_backup', JSON.stringify([{
+      ...correctLocalSession('goal-linked-lazy'),
+      startedAt: '2026-11-30T13:00:00.000Z',
+      completedAt: '2026-11-30T13:10:00.000Z',
+    }]));
+
+    setTimeZone('Pacific/Auckland');
+    const repository = new SqliteSessionRepository();
+    const loaded = await repository.findById('goal-linked-lazy');
+    expect(loaded?.date).toBe('2026-11-30');
+    expect(loaded?.actualFocusSec).toBe(600);
+
+    const persisted = JSON.parse(storage.get('marrow_sessions_backup') ?? '[]');
+    expect(persisted.find((session: Session) => session.id === 'goal-linked-lazy')?.date).toBe('2026-11-30');
+  });
+
+  it('does not recursively reinitialize or repeat the fallback migration', async () => {
+    const storage = installLocalStorage();
+    storage.set('marrow_sessions_backup', JSON.stringify([legacyUtcSession('lazy-idempotent')]));
+
+    setTimeZone('America/Sao_Paulo');
+    const repository = new SqliteSessionRepository();
+    expect((await repository.findAll()).map((session) => session.id)).toEqual(['lazy-idempotent']);
+    expect((await repository.findAll()).map((session) => session.id)).toEqual(['lazy-idempotent']);
+
+    const persisted = JSON.parse(storage.get('marrow_sessions_backup') ?? '[]');
+    expect(persisted).toHaveLength(1);
+    expect(persisted[0].date).toBe('2026-10-20');
+  });
 });

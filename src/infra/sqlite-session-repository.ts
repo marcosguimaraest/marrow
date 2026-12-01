@@ -35,6 +35,10 @@ function deriveLegacyReconciledDate(storedDate: string, startedAt: string): stri
   return localDate === storedDate ? null : localDate;
 }
 
+function isGoalLinked(goalId: string | null | undefined): boolean {
+  return typeof goalId === 'string' && goalId.length > 0;
+}
+
 interface SqliteRow {
   id: string;
   mission: string;
@@ -58,6 +62,7 @@ export class SqliteSessionRepository implements ISessionRepository {
   private isTauri: boolean = false;
   private memoryFallback: Map<string, Session> = new Map();
   private fallbackDateMigrationApplied = false;
+  private fallbackEnsureChecked = false;
 
   constructor(private readonly openDatabase?: () => Promise<any>) {
     this.isTauri = !!openDatabase || (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window);
@@ -113,6 +118,7 @@ export class SqliteSessionRepository implements ISessionRepository {
   async save(session: Session): Promise<void> {
     const db = await this.getDb();
     if (!db) {
+      this.ensureFallbackMigration();
       this.memoryFallback.set(session.id, { ...session });
       this.saveToLocalStorage();
       return;
@@ -147,6 +153,7 @@ export class SqliteSessionRepository implements ISessionRepository {
   async findById(id: string): Promise<Session | null> {
     const db = await this.getDb();
     if (!db) {
+      this.ensureFallbackMigration();
       this.loadFromLocalStorage();
       return this.memoryFallback.get(id) ?? null;
     }
@@ -162,6 +169,7 @@ export class SqliteSessionRepository implements ISessionRepository {
   async findTodaySessions(date: string): Promise<Session[]> {
     const db = await this.getDb();
     if (!db) {
+      this.ensureFallbackMigration();
       this.loadFromLocalStorage();
       return Array.from(this.memoryFallback.values()).filter((s) => s.date === date);
     }
@@ -179,6 +187,7 @@ export class SqliteSessionRepository implements ISessionRepository {
 
     const db = await this.getDb();
     if (!db) {
+      this.ensureFallbackMigration();
       this.loadFromLocalStorage();
       const wanted = new Set(ids);
       return Array.from(this.memoryFallback.values())
@@ -206,6 +215,7 @@ export class SqliteSessionRepository implements ISessionRepository {
   async findAll(): Promise<Session[]> {
     const db = await this.getDb();
     if (!db) {
+      this.ensureFallbackMigration();
       this.loadFromLocalStorage();
       return Array.from(this.memoryFallback.values()).map((s) => ({ ...s }));
     }
@@ -219,6 +229,7 @@ export class SqliteSessionRepository implements ISessionRepository {
   async update(session: Session): Promise<void> {
     const db = await this.getDb();
     if (!db) {
+      this.ensureFallbackMigration();
       this.memoryFallback.set(session.id, { ...session });
       this.saveToLocalStorage();
       return;
@@ -262,9 +273,15 @@ export class SqliteSessionRepository implements ISessionRepository {
    *
    * Sessões novas já nascem com a partição civil local correta e não são
    * tocadas. Só registros que ainda têm a assinatura do bug antigo
-   * (`date === dia UTC` e dia local diferente) são corrigidos uma vez. Depois
+   * (`date === dia UTC` e dia local diferente) são corrigidos uma vez. Sessões
+   * com `goal_id` são sempre preservadas: o vínculo com metas nasceu junto com
+   * as partições locais, então a data delas nunca é assinatura do bug. Depois
    * disso a migração é marcada como aplicada e nenhum restart/mudança de fuso
    * volta a recalcular as datas.
+   *
+   * No fallback de navegador (sem SQLite) a mesma migração é disparada sob
+   * demanda por `ensureFallbackMigration` na primeira leitura/escrita, pois
+   * `reconcileDates` não é chamado pelo caminho Tauri nesse ambiente.
    *
    * Limite intencional: o fuso original de um registro legado arbitrário não é
    * recuperável. A correção usa o fuso da máquina no momento da migração; se o
@@ -281,11 +298,14 @@ export class SqliteSessionRepository implements ISessionRepository {
       );
       if (marker && marker.length > 0) return 0;
 
-      const rows: Array<{ id: string; started_at: string; date: string }> = await db.select(
-        'SELECT id, started_at, date FROM sessions'
-      );
+      const rows: Array<{ id: string; started_at: string; date: string; goal_id?: string | null }> =
+        await db.select('SELECT id, started_at, date, goal_id FROM sessions');
       let updatedCount = 0;
       for (const row of rows) {
+        // O vínculo com meta nasceu junto com as partições locais (dcaf93c), então
+        // uma sessão com goal_id já era gravada no dia civil local correto e nunca
+        // deve ser reatribuída pelo reparo histórico de datas UTC.
+        if (isGoalLinked(row.goal_id)) continue;
         const expectedLocalDate = deriveLegacyReconciledDate(row.date, row.started_at);
         if (expectedLocalDate) {
           await db.execute('UPDATE sessions SET date = $1 WHERE id = $2', [
@@ -302,11 +322,36 @@ export class SqliteSessionRepository implements ISessionRepository {
       return updatedCount;
     }
 
-    this.loadFromLocalStorage();
     if (this.isFallbackDateMigrationApplied()) return 0;
+    this.loadFromLocalStorage();
+    return this.reconcileFallbackDates();
+  }
 
+  /**
+   * Garante que a migração única de datas rode no fallback de navegador antes de
+   * qualquer operação servir ou gravar sessões persistidas. A camada Tauri chama
+   * `reconcileDates` ao abrir o banco, mas no navegador não há banco; por isso a
+   * conciliação é disparada sob demanda, uma única vez por instância, sem
+   * reentrar em `loadFromLocalStorage`.
+   */
+  private ensureFallbackMigration(): void {
+    if (this.fallbackEnsureChecked) return;
+    this.fallbackEnsureChecked = true;
+    if (this.isFallbackDateMigrationApplied()) return;
+
+    this.loadFromLocalStorage();
+    // Nada persistido ainda: não há o que migrar e o marcador fica para quando
+    // existir histórico real (uma sessão recém-criada já nasce com a data local).
+    if (this.memoryFallback.size === 0) return;
+    this.reconcileFallbackDates();
+  }
+
+  private reconcileFallbackDates(): number {
     let updatedCount = 0;
     for (const [id, session] of this.memoryFallback.entries()) {
+      // Sessões vinculadas a metas já nasceram com partição local (dcaf93c) e
+      // estão imunes ao reparo histórico.
+      if (isGoalLinked(session.goalId)) continue;
       const expectedLocalDate = deriveLegacyReconciledDate(session.date, session.startedAt);
       if (expectedLocalDate) {
         this.memoryFallback.set(id, { ...session, date: expectedLocalDate });

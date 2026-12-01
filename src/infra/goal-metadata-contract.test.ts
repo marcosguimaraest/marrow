@@ -267,4 +267,36 @@ describe.each(factories)('Goal metadata contract (%s)', (_name, createHarness) =
     const invalidDayIds = (await harness.repo.findGoalsWithProgressForDate('2026-02-30')).map(item => item.goal.id);
     expect(invalidDayIds).not.toContain(daily.id);
   });
+
+  it('preserves a supplied opaque cycle identifier byte-for-byte through create and update', async () => {
+    const supplied = '  cycle 08 opaco  ';
+    const goal = await harness.repo.createGoal({
+      id: 'contract_opaque_cycle_supplied',
+      title: 'Ciclo opaco criado',
+      categoryId: 'cat_dev',
+      type: 'CYCLE',
+      targetDurationSec: 1800,
+      cycleId: supplied,
+    });
+    expect(goal.cycleId).toBe(supplied);
+    expect(goal.cycleId).toHaveLength(supplied.length);
+    expect((await harness.repo.findById(goal.id))?.cycleId).toBe(supplied);
+
+    const replacement = ' cycle 09 ';
+    const updated = await harness.repo.updateGoal(goal.id, { cycleId: replacement });
+    expect(updated.cycleId).toBe(replacement);
+    expect(updated.cycleId).toHaveLength(replacement.length);
+    expect((await harness.repo.findById(goal.id))?.cycleId).toBe(replacement);
+
+    const blank = await harness.repo.createGoal({
+      id: 'contract_blank_cycle',
+      title: 'Ciclo em branco',
+      categoryId: 'cat_dev',
+      type: 'CYCLE',
+      targetDurationSec: 1800,
+      cycleId: '   ',
+    });
+    expect(blank.cycleId).toBeUndefined();
+    expect((await harness.repo.findById(blank.id))?.cycleId).toBeUndefined();
+  });
 });

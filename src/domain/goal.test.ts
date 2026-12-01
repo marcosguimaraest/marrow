@@ -470,4 +470,46 @@ describe('Goal horizon metadata contract', () => {
     expect(updated.cycleId).toBe(opaque);
     expect(updated.cycleId).toHaveLength(opaque.length);
   });
+
+  it('preserves a supplied opaque cycle identifier byte-for-byte on create and update', () => {
+    const supplied = '  cycle 08 opaco  ';
+    const created = createGoalEntity({
+      id: 'goal_opaque_cycle_supplied',
+      title: 'Ciclo opaco criado',
+      categoryId: 'cat_dev',
+      type: 'CYCLE',
+      targetDurationSec: 1800,
+      cycleId: supplied,
+    }, fixedNow);
+    expect(created.cycleId).toBe(supplied);
+    expect(created.cycleId).toHaveLength(supplied.length);
+
+    const replacement = ' cycle 09 ';
+    const replaced = updateGoalEntity(created, { cycleId: replacement }, fixedNow);
+    expect(replaced.cycleId).toBe(replacement);
+    expect(replaced.cycleId).toHaveLength(replacement.length);
+  });
+
+  it('treats a blank-only supplied cycle identifier as absent', () => {
+    const created = createGoalEntity({
+      id: 'goal_blank_cycle',
+      title: 'Ciclo em branco',
+      categoryId: 'cat_dev',
+      type: 'CYCLE',
+      targetDurationSec: 1800,
+      cycleId: '   ',
+    }, fixedNow);
+    expect(created.cycleId).toBeUndefined();
+
+    const existing = createGoalEntity({
+      id: 'goal_cycle_to_clear',
+      title: 'Ciclo a limpar',
+      categoryId: 'cat_dev',
+      type: 'CYCLE',
+      targetDurationSec: 1800,
+      cycleId: 'cycle_08',
+    }, fixedNow);
+    const cleared = updateGoalEntity(existing, { cycleId: '   ' }, fixedNow);
+    expect(cleared.cycleId).toBeUndefined();
+  });
 });

@@ -275,6 +275,9 @@ function assertValidDailyDate(value: unknown): string {
 
 function normalizeCycleId(value: string | null | undefined): string | undefined {
   if (value === null || value === undefined) return undefined;
-  const trimmed = value.trim();
-  return trimmed ? trimmed : undefined;
+  // O `cycleId` é um identificador opaco fornecido pelo chamador: só um valor
+  // composto exclusivamente por espaços significa "sem vínculo". Qualquer
+  // identificador não vazio é preservado byte-for-byte, inclusive os espaços
+  // nas pontas.
+  return value.trim() ? value : undefined;
 }
