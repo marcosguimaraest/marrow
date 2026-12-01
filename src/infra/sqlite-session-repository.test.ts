@@ -4,6 +4,19 @@ import { SqliteSessionRepository } from './sqlite-session-repository';
 import { CREATE_SESSIONS_TABLE_SQL } from './sqlite-schema';
 import type { Session } from '../domain/session';
 
+function installLocalStorage(): Map<string, string> {
+  const backing = new Map<string, string>();
+  (globalThis as any).localStorage = {
+    getItem: (key: string) => backing.get(key) ?? null,
+    setItem: (key: string, value: string) => { backing.set(key, String(value)); },
+    removeItem: (key: string) => { backing.delete(key); },
+    clear: () => { backing.clear(); },
+    key: (index: number) => Array.from(backing.keys())[index] ?? null,
+    get length() { return backing.size; },
+  };
+  return backing;
+}
+
 describe('SqliteSessionRepository - Date Reconciliation (TDD)', () => {
   const nodeProcess = (globalThis as any).process;
   const ORIGINAL_TZ = nodeProcess.env.TZ;
@@ -26,7 +39,8 @@ describe('SqliteSessionRepository - Date Reconciliation (TDD)', () => {
     // Session started at 21:30 local time (UTC-3) on Oct 20th.
     // In UTC, its startedAt is 2026-10-21T00:30:00.000Z.
     // Due to the previous bug, date was saved as '2026-10-21'.
-    const legacySession: Session = {
+    const storage = installLocalStorage();
+    storage.set('marrow_sessions_backup', JSON.stringify([{
       id: 'legacy-sess-1',
       mission: 'Sessão Noturna',
       territory: 'TRABALHO_PROFUNDO',
@@ -37,21 +51,19 @@ describe('SqliteSessionRepository - Date Reconciliation (TDD)', () => {
       status: 'COMPLETED',
       startedAt: '2026-10-21T00:30:00.000Z',
       date: '2026-10-21', // Wrong date recorded by UTC
-    };
+    } satisfies Session]));
 
-    await repository.save(legacySession);
+    try {
+      // The first normal read performs the one-time reconciliation.
+      const oct20Sessions = await repository.findTodaySessions('2026-10-20');
+      expect(oct20Sessions.some((s) => s.id === 'legacy-sess-1')).toBe(true);
 
-    // Run reconciliation
-    const reconciledCount = await repository.reconcileDates();
-    expect(reconciledCount).toBe(1);
-
-    // After reconciliation, fetching sessions for Oct 20 should include this session
-    const oct20Sessions = await repository.findTodaySessions('2026-10-20');
-    expect(oct20Sessions.some((s) => s.id === 'legacy-sess-1')).toBe(true);
-
-    // Fetching for Oct 21 should NOT include it anymore
-    const oct21Sessions = await repository.findTodaySessions('2026-10-21');
-    expect(oct21Sessions.some((s) => s.id === 'legacy-sess-1')).toBe(false);
+      // Fetching for Oct 21 should NOT include it anymore
+      const oct21Sessions = await repository.findTodaySessions('2026-10-21');
+      expect(oct21Sessions.some((s) => s.id === 'legacy-sess-1')).toBe(false);
+    } finally {
+      delete (globalThis as any).localStorage;
+    }
   });
 
   it('should reconcile legacy sessions once through a stateful SQLite adapter', async () => {
@@ -192,19 +204,6 @@ describe('SqliteSessionRepository - local date partitions across restarts', () =
     else nodeProcess.env.TZ = ORIGINAL_TZ;
   }
 
-  function installLocalStorage(): Map<string, string> {
-    const backing = new Map<string, string>();
-    (globalThis as any).localStorage = {
-      getItem: (key: string) => backing.get(key) ?? null,
-      setItem: (key: string, value: string) => { backing.set(key, String(value)); },
-      removeItem: (key: string) => { backing.delete(key); },
-      clear: () => { backing.clear(); },
-      key: (index: number) => Array.from(backing.keys())[index] ?? null,
-      get length() { return backing.size; },
-    };
-    return backing;
-  }
-
   function openFileDatabase(path: string) {
     const { DatabaseSync } = nodeProcess.getBuiltinModule('node:sqlite');
     const raw = new DatabaseSync(path);
@@ -254,6 +253,25 @@ describe('SqliteSessionRepository - local date partitions across restarts', () =
       status: 'COMPLETED',
       startedAt: '2026-10-21T00:30:00.000Z',
       date: '2026-10-21',
+      categoryId: 'cat_dev',
+    };
+  }
+
+  function unlinkedDaytimeSession(id: string): Session {
+    // 10:00 on 2026-11-30 in Sao Paulo is 13:00 UTC: the local and UTC civil
+    // days coincide, so the old reconciliation would re-date it after travel.
+    return {
+      id,
+      mission: 'Sessão nova sem meta',
+      territory: 'TRABALHO_PROFUNDO',
+      plannedDurationSec: 600,
+      actualFocusSec: 300,
+      pauseDurationSec: 0,
+      shieldEnabled: true,
+      status: 'COMPLETED',
+      startedAt: '2026-11-30T13:00:00.000Z',
+      completedAt: '2026-11-30T13:05:00.000Z',
+      date: '2026-11-30',
       categoryId: 'cat_dev',
     };
   }
@@ -501,5 +519,143 @@ describe('SqliteSessionRepository - local date partitions across restarts', () =
     const persisted = JSON.parse(storage.get('marrow_sessions_backup') ?? '[]');
     expect(persisted).toHaveLength(1);
     expect(persisted[0].date).toBe('2026-10-20');
+  });
+
+  it('hydrates persisted sessions before the first save when the migration marker is already set', async () => {
+    const storage = installLocalStorage();
+    storage.set('marrow_sessions_date_partition_migration_v1', '1');
+    storage.set('marrow_sessions_backup', JSON.stringify([legacyUtcSession('kept-before-save')]));
+
+    setTimeZone('America/Sao_Paulo');
+    const repository = new SqliteSessionRepository();
+    await repository.save(unlinkedDaytimeSession('new-after-marker'));
+
+    const persisted = JSON.parse(storage.get('marrow_sessions_backup') ?? '[]');
+    expect(persisted.map((session: Session) => session.id).sort())
+      .toEqual(['kept-before-save', 'new-after-marker']);
+    expect((await repository.findAll()).map((session) => session.id).sort())
+      .toEqual(['kept-before-save', 'new-after-marker']);
+  });
+
+  it('hydrates persisted sessions before the first update when the migration marker is already set', async () => {
+    const storage = installLocalStorage();
+    storage.set('marrow_sessions_date_partition_migration_v1', '1');
+    storage.set('marrow_sessions_backup', JSON.stringify([legacyUtcSession('kept-before-update')]));
+
+    setTimeZone('America/Sao_Paulo');
+    const repository = new SqliteSessionRepository();
+    await repository.update({ ...unlinkedDaytimeSession('updated-after-marker'), actualFocusSec: 90 });
+
+    const persisted = JSON.parse(storage.get('marrow_sessions_backup') ?? '[]');
+    expect(persisted.map((session: Session) => session.id).sort())
+      .toEqual(['kept-before-update', 'updated-after-marker']);
+    expect((await repository.findAll()).map((session) => session.id).sort())
+      .toEqual(['kept-before-update', 'updated-after-marker']);
+  });
+
+  it('keeps unrelated records when repository instances interleave writes', async () => {
+    const storage = installLocalStorage();
+    setTimeZone('America/Sao_Paulo');
+    const first = new SqliteSessionRepository();
+    const second = new SqliteSessionRepository();
+
+    await first.save(unlinkedDaytimeSession('interleave-a'));
+    await second.save(unlinkedDaytimeSession('interleave-b'));
+    await first.update({ ...unlinkedDaytimeSession('interleave-a'), actualFocusSec: 450 });
+
+    const persisted = JSON.parse(storage.get('marrow_sessions_backup') ?? '[]');
+    expect(persisted.map((session: Session) => session.id).sort())
+      .toEqual(['interleave-a', 'interleave-b']);
+    expect(persisted.find((session: Session) => session.id === 'interleave-a')?.actualFocusSec).toBe(450);
+
+    const reopened = new SqliteSessionRepository();
+    expect((await reopened.findAll()).map((session) => session.id).sort())
+      .toEqual(['interleave-a', 'interleave-b']);
+  });
+
+  it('records the migration on empty storage before the first write so a new unlinked session is never re-dated', async () => {
+    const storage = installLocalStorage();
+    setTimeZone('America/Sao_Paulo');
+    const repository = new SqliteSessionRepository();
+    await repository.save(unlinkedDaytimeSession('first-write-sao-paulo'));
+
+    expect(storage.get('marrow_sessions_date_partition_migration_v1')).toBe('1');
+
+    setTimeZone('Pacific/Auckland');
+    const reopened = new SqliteSessionRepository();
+    expect((await reopened.findById('first-write-sao-paulo'))?.date).toBe('2026-11-30');
+    expect((await reopened.findAll()).map((session) => session.id)).toEqual(['first-write-sao-paulo']);
+  });
+
+  it('preserves the reconciled date on the first update of a legacy session while applying focus and notes', async () => {
+    const storage = installLocalStorage();
+    storage.set('marrow_sessions_backup', JSON.stringify([legacyUtcSession('legacy-first-update')]));
+
+    setTimeZone('America/Sao_Paulo');
+    const repository = new SqliteSessionRepository();
+    // The caller still holds the pre-migration copy (date 2026-10-21).
+    await repository.update({
+      ...legacyUtcSession('legacy-first-update'),
+      actualFocusSec: 1500,
+      notes: 'retomada após pausa',
+    });
+
+    const loaded = await repository.findById('legacy-first-update');
+    expect(loaded?.date).toBe('2026-10-20');
+    expect(loaded?.actualFocusSec).toBe(1500);
+    expect(loaded?.notes).toBe('retomada após pausa');
+
+    const persisted = JSON.parse(storage.get('marrow_sessions_backup') ?? '[]');
+    const stored = persisted.find((session: Session) => session.id === 'legacy-first-update');
+    expect(stored?.date).toBe('2026-10-20');
+    expect(stored?.actualFocusSec).toBe(1500);
+    expect(stored?.notes).toBe('retomada após pausa');
+  });
+
+  it('deduplicates persisted records by id when a write merges with storage', async () => {
+    const storage = installLocalStorage();
+    storage.set('marrow_sessions_date_partition_migration_v1', '1');
+    const duplicateOld = unlinkedDaytimeSession('duplicate-record');
+    const duplicateNew = { ...duplicateOld, actualFocusSec: 900 };
+    storage.set('marrow_sessions_backup', JSON.stringify([duplicateOld, duplicateNew]));
+
+    setTimeZone('America/Sao_Paulo');
+    const repository = new SqliteSessionRepository();
+    await repository.save(unlinkedDaytimeSession('after-duplicate'));
+
+    const persisted = JSON.parse(storage.get('marrow_sessions_backup') ?? '[]');
+    expect(persisted.map((session: Session) => session.id).sort())
+      .toEqual(['after-duplicate', 'duplicate-record']);
+    expect(persisted.find((session: Session) => session.id === 'duplicate-record')?.actualFocusSec).toBe(900);
+  });
+
+  it('reflects a record removed from storage instead of resurrecting it in a fresh instance', async () => {
+    const storage = installLocalStorage();
+    storage.set('marrow_sessions_date_partition_migration_v1', '1');
+    storage.set('marrow_sessions_backup', JSON.stringify([unlinkedDaytimeSession('deleted-record')]));
+
+    setTimeZone('America/Sao_Paulo');
+    const repository = new SqliteSessionRepository();
+    expect(await repository.findById('deleted-record')).not.toBeNull();
+
+    storage.delete('marrow_sessions_backup');
+    const reopened = new SqliteSessionRepository();
+    expect(await reopened.findById('deleted-record')).toBeNull();
+  });
+
+  it('completes fallback writes when localStorage rejects the write', async () => {
+    (globalThis as any).localStorage = {
+      getItem: () => null,
+      setItem: () => { throw new Error('quota exceeded'); },
+      removeItem: () => {},
+      clear: () => {},
+      key: () => null,
+      get length() { return 0; },
+    };
+
+    setTimeZone('America/Sao_Paulo');
+    const repository = new SqliteSessionRepository();
+    await expect(repository.save(unlinkedDaytimeSession('failed-write'))).resolves.toBeUndefined();
+    expect((await repository.findById('failed-write'))?.id).toBe('failed-write');
   });
 });

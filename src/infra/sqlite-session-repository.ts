@@ -62,7 +62,6 @@ export class SqliteSessionRepository implements ISessionRepository {
   private isTauri: boolean = false;
   private memoryFallback: Map<string, Session> = new Map();
   private fallbackDateMigrationApplied = false;
-  private fallbackEnsureChecked = false;
 
   constructor(private readonly openDatabase?: () => Promise<any>) {
     this.isTauri = !!openDatabase || (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window);
@@ -118,9 +117,9 @@ export class SqliteSessionRepository implements ISessionRepository {
   async save(session: Session): Promise<void> {
     const db = await this.getDb();
     if (!db) {
-      this.ensureFallbackMigration();
-      this.memoryFallback.set(session.id, { ...session });
-      this.saveToLocalStorage();
+      const sessions = this.accessFallback();
+      sessions.set(session.id, { ...session });
+      this.persistFallbackSessions(sessions);
       return;
     }
 
@@ -153,9 +152,7 @@ export class SqliteSessionRepository implements ISessionRepository {
   async findById(id: string): Promise<Session | null> {
     const db = await this.getDb();
     if (!db) {
-      this.ensureFallbackMigration();
-      this.loadFromLocalStorage();
-      return this.memoryFallback.get(id) ?? null;
+      return this.accessFallback().get(id) ?? null;
     }
 
     const rows: SqliteRow[] = await db.select(
@@ -169,9 +166,7 @@ export class SqliteSessionRepository implements ISessionRepository {
   async findTodaySessions(date: string): Promise<Session[]> {
     const db = await this.getDb();
     if (!db) {
-      this.ensureFallbackMigration();
-      this.loadFromLocalStorage();
-      return Array.from(this.memoryFallback.values()).filter((s) => s.date === date);
+      return Array.from(this.accessFallback().values()).filter((s) => s.date === date);
     }
 
     const rows: SqliteRow[] = await db.select(
@@ -187,10 +182,8 @@ export class SqliteSessionRepository implements ISessionRepository {
 
     const db = await this.getDb();
     if (!db) {
-      this.ensureFallbackMigration();
-      this.loadFromLocalStorage();
       const wanted = new Set(ids);
-      return Array.from(this.memoryFallback.values())
+      return Array.from(this.accessFallback().values())
         .filter((session) => session.goalId !== undefined && wanted.has(session.goalId))
         .sort((a, b) => a.startedAt.localeCompare(b.startedAt))
         .map((session) => ({ ...session }));
@@ -215,9 +208,7 @@ export class SqliteSessionRepository implements ISessionRepository {
   async findAll(): Promise<Session[]> {
     const db = await this.getDb();
     if (!db) {
-      this.ensureFallbackMigration();
-      this.loadFromLocalStorage();
-      return Array.from(this.memoryFallback.values()).map((s) => ({ ...s }));
+      return Array.from(this.accessFallback().values()).map((s) => ({ ...s }));
     }
 
     const rows: SqliteRow[] = await db.select(
@@ -229,9 +220,13 @@ export class SqliteSessionRepository implements ISessionRepository {
   async update(session: Session): Promise<void> {
     const db = await this.getDb();
     if (!db) {
-      this.ensureFallbackMigration();
-      this.memoryFallback.set(session.id, { ...session });
-      this.saveToLocalStorage();
+      const sessions = this.accessFallback();
+      const stored = sessions.get(session.id);
+      // O UPDATE nativo não toca em `date`: o fallback espelha esse contrato,
+      // preservando a partição reconciliada já gravada enquanto aplica as
+      // mudanças legítimas recebidas (foco, notas, status etc.).
+      sessions.set(session.id, stored ? { ...session, date: stored.date } : { ...session });
+      this.persistFallbackSessions(sessions);
       return;
     }
 
@@ -280,7 +275,7 @@ export class SqliteSessionRepository implements ISessionRepository {
    * volta a recalcular as datas.
    *
    * No fallback de navegador (sem SQLite) a mesma migração é disparada sob
-   * demanda por `ensureFallbackMigration` na primeira leitura/escrita, pois
+   * demanda por `accessFallback` na primeira leitura/escrita, pois
    * `reconcileDates` não é chamado pelo caminho Tauri nesse ambiente.
    *
    * Limite intencional: o fuso original de um registro legado arbitrário não é
@@ -323,46 +318,86 @@ export class SqliteSessionRepository implements ISessionRepository {
     }
 
     if (this.isFallbackDateMigrationApplied()) return 0;
-    this.loadFromLocalStorage();
-    return this.reconcileFallbackDates();
+    const sessions = this.readFallbackSessions();
+    const updatedCount = this.migrateFallbackSessions(sessions);
+    this.memoryFallback = sessions;
+    if (updatedCount > 0) {
+      this.persistFallbackSessions(sessions);
+    }
+    this.markFallbackDateMigrationApplied();
+    return updatedCount;
   }
 
   /**
-   * Garante que a migração única de datas rode no fallback de navegador antes de
-   * qualquer operação servir ou gravar sessões persistidas. A camada Tauri chama
-   * `reconcileDates` ao abrir o banco, mas no navegador não há banco; por isso a
-   * conciliação é disparada sob demanda, uma única vez por instância, sem
-   * reentrar em `loadFromLocalStorage`.
+   * Ponto único do fallback de navegador: carrega o armazenamento preservando o
+   * cache em memória, roda a migração única de datas e registra o marcador ANTES
+   * de qualquer mutação. Assim toda leitura/escrita enxerga os mesmos registros,
+   * uma sessão nova nunca é redatada numa reabertura e nada é apagado por uma
+   * instância que só conhecia parte do histórico.
    */
-  private ensureFallbackMigration(): void {
-    if (this.fallbackEnsureChecked) return;
-    this.fallbackEnsureChecked = true;
-    if (this.isFallbackDateMigrationApplied()) return;
-
-    this.loadFromLocalStorage();
-    // Nada persistido ainda: não há o que migrar e o marcador fica para quando
-    // existir histórico real (uma sessão recém-criada já nasce com a data local).
-    if (this.memoryFallback.size === 0) return;
-    this.reconcileFallbackDates();
+  private accessFallback(): Map<string, Session> {
+    const sessions = this.readFallbackSessions();
+    if (!this.isFallbackDateMigrationApplied()) {
+      const reconciled = this.migrateFallbackSessions(sessions);
+      if (reconciled > 0) {
+        this.persistFallbackSessions(sessions);
+      }
+      this.markFallbackDateMigrationApplied();
+    }
+    this.memoryFallback = sessions;
+    return sessions;
   }
 
-  private reconcileFallbackDates(): number {
+  private readFallbackSessions(): Map<string, Session> {
+    const sessions = new Map(this.memoryFallback);
+    if (typeof localStorage === 'undefined') return sessions;
+    try {
+      const item = localStorage.getItem('marrow_sessions_backup');
+      if (item) {
+        const arr: Session[] = JSON.parse(item);
+        // Mescla por id (o último registro vence) e mantém gravações só em
+        // memória quando o armazenamento falhou.
+        arr.forEach((session) => sessions.set(session.id, session));
+      }
+    } catch {
+      // Armazenamento indisponível: o cache em memória continua servindo.
+    }
+    return sessions;
+  }
+
+  private migrateFallbackSessions(sessions: Map<string, Session>): number {
     let updatedCount = 0;
-    for (const [id, session] of this.memoryFallback.entries()) {
+    for (const [id, session] of sessions) {
       // Sessões vinculadas a metas já nasceram com partição local (dcaf93c) e
       // estão imunes ao reparo histórico.
       if (isGoalLinked(session.goalId)) continue;
       const expectedLocalDate = deriveLegacyReconciledDate(session.date, session.startedAt);
       if (expectedLocalDate) {
-        this.memoryFallback.set(id, { ...session, date: expectedLocalDate });
+        sessions.set(id, { ...session, date: expectedLocalDate });
         updatedCount++;
       }
     }
-    if (updatedCount > 0) {
-      this.saveToLocalStorage();
-    }
-    this.markFallbackDateMigrationApplied();
     return updatedCount;
+  }
+
+  private persistFallbackSessions(sessions: Map<string, Session>): void {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      // Relê imediatamente antes de gravar e mescla por id: registros que outra
+      // instância concorrente acabou de gravar permanecem no armazenamento.
+      const merged = new Map<string, Session>();
+      const item = localStorage.getItem('marrow_sessions_backup');
+      if (item) {
+        const arr: Session[] = JSON.parse(item);
+        arr.forEach((session) => merged.set(session.id, session));
+      }
+      for (const [id, session] of sessions) {
+        merged.set(id, session);
+      }
+      localStorage.setItem('marrow_sessions_backup', JSON.stringify(Array.from(merged.values())));
+    } catch {
+      // Falha de escrita não interrompe a operação (contrato existente).
+    }
   }
 
   private isFallbackDateMigrationApplied(): boolean {
@@ -411,30 +446,5 @@ export class SqliteSessionRepository implements ISessionRepository {
       subactivityId: row.subactivity_id ?? undefined,
       goalId: row.goal_id ?? undefined,
     };
-  }
-
-  private saveToLocalStorage(): void {
-    if (typeof localStorage !== 'undefined') {
-      try {
-        const arr = Array.from(this.memoryFallback.values());
-        localStorage.setItem('marrow_sessions_backup', JSON.stringify(arr));
-      } catch {
-        // ignore
-      }
-    }
-  }
-
-  private loadFromLocalStorage(): void {
-    if (typeof localStorage !== 'undefined') {
-      try {
-        const item = localStorage.getItem('marrow_sessions_backup');
-        if (item) {
-          const arr: Session[] = JSON.parse(item);
-          arr.forEach((s) => this.memoryFallback.set(s.id, s));
-        }
-      } catch {
-        // ignore
-      }
-    }
   }
 }
