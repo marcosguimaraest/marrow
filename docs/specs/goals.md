@@ -93,7 +93,7 @@ CREATE INDEX IF NOT EXISTS idx_goals_status ON goals (status);
 ## 4. Regras de Negócio e Cálculo de Progresso
 - **Atribuição Estrita por Sessão:** Uma meta acumula tempo quando uma sessão é disparada apontando para seu `goal_id`.
 - **Cálculo de Progresso Diário:**
-  - `accumulatedSec` é sempre a soma histórica de todas as sessões ligadas à meta.
+  - No Hub, `accumulatedSec` soma as sessões do dia para metas diárias e as de todo o histórico para metas de ciclo. Na lista de metas vinculadas do marco, o campo inclui todo o histórico atribuído à meta.
   - Para metas `FIXED_DAILY`, a porcentagem, o status e o tempo restante usam apenas as sessões ocorridas na data consultada; o dia seguinte reavalia a recorrência sem apagar o esforço anterior.
   - Para metas `DAILY`, a avaliação usa as sessões da data atribuída à meta. Uma data ausente ou inválida não participa da consulta por dia.
   - Para metas `CYCLE`, a avaliação usa o total histórico de todas as sessões ligadas ao `goal_id`, de qualquer dia, inclusive quando a meta está avulsa (sem marco).
@@ -113,7 +113,7 @@ CREATE INDEX IF NOT EXISTS idx_goals_status ON goals (status);
 ## 4.1 Criação, Edição e Compatibilidade
 - Ao criar uma meta `DAILY` ou converter outro tipo para `DAILY`, usa-se a data civil explícita válida ou o dia local da operação. Uma edição comum conserva a data original.
 - Na atualização parcial, omissão conserva um valor aplicável, `null` remove um vínculo opcional e uma data diária explícita inválida falha antes da gravação. Representar ausência como `NULL` no SQLite.
-- Uma mudança de tipo limpa os campos que deixaram de se aplicar. `CYCLE` aceita um identificador opcional e não recebe um ciclo padrão; `cycle_08` só permanece se já estava gravado.
+- Uma mudança de tipo limpa os campos que deixaram de se aplicar. O identificador de uma meta `CYCLE` é opcional. O formulário preserva vínculos existentes. A meta inicial de exemplo `goal_seed_3` declara explicitamente seu vínculo com `cycle_08`.
 - Para uma meta diária legada sem data utilizável, deriva-se a data uma vez de `created_at` válido no fuso local da migração. Sem instante confiável, o registro e o histórico são mantidos, a meta fica fora da consulta por dia e aceita correção explícita. Reexecutar a migração preserva as datas já reparadas.
 - Para metas antigas concluídas, `completed_at` é preservado e seu prefixo de data válido é materializado em `completed_local_date`. A migração é idempotente e não reescreve o instante original.
 

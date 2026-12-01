@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS milestones (
   is_active INTEGER DEFAULT 1,
   created_at TEXT NOT NULL,
   completed_at TEXT,
+  completed_local_date TEXT,
   FOREIGN KEY (category_id) REFERENCES categories(id)
 );
 
@@ -77,7 +78,7 @@ CREATE INDEX IF NOT EXISTS idx_milestones_category_id ON milestones (category_id
 ## 4. Regras de Negócio e Ciclo de Vida em Cascata
 1. **Atribuição Indireta por Sessão e Agregação Multi-dia:** Sessões de foco continuam associadas a metas (`goal_id`). O tempo de foco acumulado nas metas vinculadas flui automaticamente para o progresso do Milestone correspondente (`Sessão -> Meta -> Milestone`), somando as sessões de todos os dias de execução (histórico multi-dia), independentemente do tipo de meta (`FIXED_DAILY`, `DAILY` ou `CYCLE`). A contagem de metas cumpridas usa o progresso avaliado para a data consultada: uma recorrência concluída ontem volta a pendente hoje sem perder o esforço histórico. Um marco explicitamente `COMPLETED` permanece em 100%.
 2. **Independência de Metas:** Dentro de um Milestone `ACTIVE`, metas individuais podem ser cumpridas de forma autônoma sem finalizar o Milestone pai.
-3. **Cascata de Estado:** Ao alterar o status do Milestone (`COMPLETED`, `ARCHIVED`, `ABANDONED` ou `ACTIVE`), todas as metas associadas a ele herdam e atualizam automaticamente o seu campo `status`. Se a cascata falhar, o status do marco reverte ao valor anterior para que uma nova tentativa repita a operação sem deixar pai e filhas divergentes.
+3. **Cascata de estado.** Cada transição do marco se aplica a todas as metas vinculadas que ainda estão habilitadas, inclusive às concluídas independentemente. Uma edição que mantém o estado do marco preserva a situação de cada meta. No SQLite, um gatilho aplica a transição na mesma instrução que salva o marco. Se a gravação de uma filha falhar, toda a edição é revertida, inclusive uma mudança de título feita junto com a transição. Na conclusão, marco e filhas compartilham o instante e o dia civil local.
 4. **Ocultação de Metas Desativadas:** Metas vinculadas a marcos arquivados ou abandonados são automaticamente omitidas da listagem ativa do dia.
 
 ## 5. Apresentação Visual Bicolor e Paleta Recomendada
