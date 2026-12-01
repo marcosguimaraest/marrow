@@ -1,7 +1,7 @@
 // @vitest-environment node
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { GoalDatabase } from './sqlite-goal-repository';
-import { SqliteGoalRepository } from './sqlite-goal-repository';
+import { SqliteGoalRepository, repairLegacyDailyGoalDates } from './sqlite-goal-repository';
 import { CREATE_CATEGORIES_TABLE_SQL, CREATE_GOALS_TABLE_SQL } from './sqlite-schema';
 import { SqliteMilestoneRepository } from './sqlite-milestone-repository';
 import { InMemoryGoalRepository } from './in-memory-goal-repository';
@@ -102,8 +102,16 @@ function createMemoryHarness(now: () => Date = () => COMPLETION_INSTANT): Milest
   return { goals, milestones, sessions, db: null, close: () => {} };
 }
 
+function createBrowserFallbackHarness(now: () => Date = () => COMPLETION_INSTANT): MilestoneHarness {
+  const sessions = new InMemorySessionRepository();
+  const goals = new InMemoryGoalRepository(sessions, now);
+  const milestones = new SqliteMilestoneRepository(goals, sessions, now);
+  return { goals, milestones, sessions, db: null, close: () => {} };
+}
+
 const milestoneFactories: Array<[string, (now?: () => Date) => MilestoneHarness]> = [
   ['memory', now => createMemoryHarness(now)],
+  ['sqlite browser fallback', now => createBrowserFallbackHarness(now)],
   ['sqlite real', now => createSqliteHarness(':memory:', now)],
 ];
 
@@ -214,6 +222,67 @@ describe.each(milestoneFactories)('Atomic milestone completion (%s)', (_name, cr
     expect(deleted?.isActive).toBe(false);
     expect(deleted?.status).toBe('COMPLETED');
     expect(deleted?.completedAt).toBe(deletedBefore?.completedAt);
+  });
+
+  it('preserves a concurrent title edit while the milestone completes', async () => {
+    harness = createHarness();
+    const milestone = await linkMilestoneGoals(harness);
+
+    const [completed, edited] = await Promise.all([
+      harness.milestones.updateStatus(milestone.id, 'COMPLETED'),
+      harness.milestones.update(milestone.id, { title: 'Título concorrente' }),
+    ]);
+
+    const parent = await harness.milestones.findById(milestone.id);
+    expect(parent?.status).toBe('COMPLETED');
+    expect(parent?.title).toBe('Título concorrente');
+    expect(completed.status).toBe('COMPLETED');
+    expect(edited.title).toBe('Título concorrente');
+    for (const id of ['child_active', 'child_second']) {
+      const child = await harness.goals.findById(id);
+      expect(child?.status).toBe('COMPLETED');
+      expect(child?.completedAt).toBe(parent?.completedAt);
+    }
+  });
+
+  it('stamps and cascades a duplicate completion only once', async () => {
+    harness = createHarness();
+    const milestone = await linkMilestoneGoals(harness);
+    let cascadeCalls = 0;
+    if (harness.db) {
+      harness.db.exec(`
+        CREATE TABLE goal_update_log (id INTEGER PRIMARY KEY AUTOINCREMENT, note TEXT);
+        CREATE TRIGGER log_goal_update AFTER UPDATE ON goals
+        BEGIN
+          INSERT INTO goal_update_log (note) VALUES ('goal updated');
+        END;
+      `);
+    } else {
+      const original = harness.goals.updateStatusByMilestoneId.bind(harness.goals);
+      vi.spyOn(harness.goals, 'updateStatusByMilestoneId').mockImplementation(async (...args: any[]) => {
+        cascadeCalls++;
+        return original(...(args as [string, any, any]));
+      });
+    }
+
+    const [first, second] = await Promise.all([
+      harness.milestones.updateStatus(milestone.id, 'COMPLETED'),
+      harness.milestones.updateStatus(milestone.id, 'COMPLETED'),
+    ]);
+
+    const parent = await harness.milestones.findById(milestone.id);
+    expect(first.completedAt).toBe(parent?.completedAt);
+    expect(second.completedAt).toBe(parent?.completedAt);
+    for (const id of ['child_active', 'child_second']) {
+      const child = await harness.goals.findById(id);
+      expect(child?.status).toBe('COMPLETED');
+      expect(child?.completedAt).toBe(parent?.completedAt);
+    }
+    if (harness.db) {
+      expect(harness.db.prepare('SELECT COUNT(*) AS total FROM goal_update_log').get().total).toBe(2);
+    } else {
+      expect(cascadeCalls).toBe(1);
+    }
   });
 });
 
@@ -355,6 +424,116 @@ describe('Atomic milestone completion in real SQLite', () => {
     }
   });
 
+  it('does not let a stale completion overwrite the first committed completion stamps', async () => {
+    const path = newFile();
+    const laterInstant = new Date('2026-12-01T00:00:01-03:00');
+    const earlierInstant = new Date('2026-11-30T23:59:59-03:00');
+    let reachedStatusWrite!: () => void;
+    const statusWriteStarted = new Promise<void>(resolve => { reachedStatusWrite = resolve; });
+    const stale = createSqliteHarness(path, () => laterInstant, {
+      beforeExecute: async (sql) => {
+        if (sql.includes('UPDATE milestones SET') && !sql.includes('title =')) {
+          reachedStatusWrite();
+          await delay(60);
+        }
+      },
+    });
+    const fresh = createSqliteHarness(path, () => earlierInstant);
+    try {
+      const milestone = await linkMilestoneGoals(stale);
+
+      const pending = stale.milestones.updateStatus(milestone.id, 'COMPLETED');
+      await Promise.race([statusWriteStarted, delay(15)]);
+      const winner = await fresh.milestones.updateStatus(milestone.id, 'COMPLETED');
+      const loser = await pending;
+
+      const parentRow = stale.db.prepare(
+        'SELECT completed_at, completed_local_date FROM milestones WHERE id = ?'
+      ).get(milestone.id);
+      expect(winner.completedAt).toBe(earlierInstant.toISOString());
+      expect(loser.completedAt).toBe(earlierInstant.toISOString());
+      expect(parentRow.completed_at).toBe(earlierInstant.toISOString());
+      expect(parentRow.completed_local_date).toBe('2026-11-30');
+      for (const id of ['child_active', 'child_second']) {
+        const child = await stale.goals.findById(id);
+        expect(child?.completedAt).toBe(earlierInstant.toISOString());
+        expect(child?.completedLocalDate).toBe('2026-11-30');
+      }
+    } finally {
+      stale.close();
+      fresh.close();
+    }
+  });
+
+  it('keeps editor metadata when its stale status transition loses to a concurrent completion', async () => {
+    const path = newFile();
+    const laterInstant = new Date('2026-12-01T00:00:01-03:00');
+    const earlierInstant = new Date('2026-11-30T23:59:59-03:00');
+    let reachedStatusWrite!: () => void;
+    const statusWriteStarted = new Promise<void>(resolve => { reachedStatusWrite = resolve; });
+    const stale = createSqliteHarness(path, () => laterInstant, {
+      beforeExecute: async (sql) => {
+        if (sql.includes('UPDATE milestones SET') && sql.includes('title =')) {
+          reachedStatusWrite();
+          await delay(60);
+        }
+      },
+    });
+    const fresh = createSqliteHarness(path, () => earlierInstant);
+    try {
+      const milestone = await linkMilestoneGoals(stale);
+
+      const pending = stale.milestones.update(milestone.id, {
+        title: 'Título atrasado',
+        status: 'COMPLETED',
+      });
+      await Promise.race([statusWriteStarted, delay(15)]);
+      await fresh.milestones.updateStatus(milestone.id, 'COMPLETED');
+      const editorResult = await pending;
+
+      const persisted = await stale.milestones.findById(milestone.id);
+      expect(editorResult.title).toBe('Título atrasado');
+      expect(editorResult.completedAt).toBe(earlierInstant.toISOString());
+      expect(persisted?.title).toBe('Título atrasado');
+      expect(persisted?.status).toBe('COMPLETED');
+      expect(persisted?.completedAt).toBe(earlierInstant.toISOString());
+      for (const id of ['child_active', 'child_second']) {
+        const child = await stale.goals.findById(id);
+        expect(child?.completedAt).toBe(earlierInstant.toISOString());
+      }
+    } finally {
+      stale.close();
+      fresh.close();
+    }
+  });
+
+  it('leaves legacy DAILY dates null when createdAt derives an out-of-range local day', async () => {
+    const path = newFile();
+    const sqlite = openSqliteAdapter(path);
+    try {
+      seedCategories(sqlite.db);
+      sqlite.db.exec(CREATE_GOALS_TABLE_SQL);
+      const insert = sqlite.db.prepare(`
+        INSERT INTO goals (
+          id, title, description, category_id, type, target_duration_sec, date, cycle_id,
+          milestone_id, color_theme, status, is_active, created_at, completed_at, completed_local_date
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      insert.run('legacy_low', 'Baixo', null, 'cat_dev', 'DAILY', 1800, null, null, null, 'FOREST', 'ACTIVE', 1, '0000-01-01T00:00:00Z', null, null);
+      insert.run('legacy_high', 'Alto', null, 'cat_dev', 'DAILY', 1800, null, null, null, 'FOREST', 'ACTIVE', 1, '9999-12-31T23:59:59-11:00', null, null);
+
+      await repairLegacyDailyGoalDates(sqlite.adapter);
+
+      const rows = sqlite.db.prepare('SELECT id, date FROM goals ORDER BY id').all();
+      expect(rows).toEqual([
+        { id: 'legacy_high', date: null },
+        { id: 'legacy_low', date: null },
+      ]);
+    } finally {
+      sqlite.close();
+    }
+  });
+
   it('never cascades from metadata-only milestone edits, including an unchanged status from the editor', async () => {
     const harness = createSqliteHarness();
     try {
@@ -427,8 +606,12 @@ describe('Goal title patches and explicit completion arguments', () => {
       const renaming = first.goals.updateGoal('title_race', { title: 'Título renomeado' });
       await Promise.race([titleUpdateStarted, delay(15)]);
       await second.goals.updateStatus('title_race', 'COMPLETED');
-      await renaming;
+      const renamed = await renaming;
 
+      expect(renamed.title).toBe('Título renomeado');
+      expect(renamed.status).toBe('COMPLETED');
+      expect(renamed.completedAt).toBe(COMPLETION_ISO);
+      expect(renamed.completedLocalDate).toBe(NEAR_MIDNIGHT_LOCAL_DATE);
       const persisted = await first.goals.findById('title_race');
       expect(persisted?.title).toBe('Título renomeado');
       expect(persisted?.status).toBe('COMPLETED');
@@ -523,6 +706,8 @@ describe('Goal title patches and explicit completion arguments', () => {
     it.each([
       '2026-11-30Tgarbage',
       '2026-11-30T12:00:00',
+      '0000-01-01T00:00:00Z',
+      '9999-12-31T23:59:59-11:00',
       '2026-02-30',
       'not-a-date',
     ])(

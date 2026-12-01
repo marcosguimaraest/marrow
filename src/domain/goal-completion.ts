@@ -16,6 +16,19 @@ const EXPLICIT_ZONED_INSTANT =
   /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|z|[+-]\d{2}:?\d{2})$/;
 
 /**
+ * Deriva o dia civil local de um instante e rejeita resultados que não sejam
+ * uma data civil de quatro dígitos. Anos extremos (por exemplo, antes de 0000
+ * ou depois de 9999) podem produzir `00-1-12-31` ou `10000-01-01`.
+ */
+function derivedLocalDate(date: Date, explicit?: string): string {
+  const localDate = getLocalDateString(date);
+  if (!isValidDateString(localDate)) {
+    throw new Error(`Instante de conclusão inválido: dia local fora da faixa${explicit ? ` (${explicit})` : ''}`);
+  }
+  return localDate;
+}
+
+/**
  * Resolve o par instante/dia de uma conclusão.
  *
  * Entradas explícitas mantidas por compatibilidade:
@@ -30,7 +43,7 @@ export function resolveCompletionStamp(now: Date, explicit?: string): Completion
   if (explicit === undefined) {
     return {
       completedAt: now.toISOString(),
-      completedLocalDate: getLocalDateString(now),
+      completedLocalDate: derivedLocalDate(now),
     };
   }
 
@@ -51,6 +64,6 @@ export function resolveCompletionStamp(now: Date, explicit?: string): Completion
 
   return {
     completedAt: parsed.toISOString(),
-    completedLocalDate: getLocalDateString(parsed),
+    completedLocalDate: derivedLocalDate(parsed, explicit),
   };
 }

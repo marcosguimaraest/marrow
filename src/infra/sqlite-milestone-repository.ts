@@ -38,6 +38,7 @@ export class SqliteMilestoneRepository implements IMilestoneRepository {
   private isTauri: boolean = false;
   private memoryMilestones: Map<string, Milestone> = new Map();
   private isInitialized = false;
+  private pendingMutations: Map<string, Promise<void>> = new Map();
 
   constructor(
     private goalRepo: IGoalRepository,
@@ -176,34 +177,53 @@ export class SqliteMilestoneRepository implements IMilestoneRepository {
     return entity;
   }
 
+  private async withMutation<T>(id: string, operation: () => Promise<T>): Promise<T> {
+    const previous = this.pendingMutations.get(id) ?? Promise.resolve();
+    let release!: () => void;
+    const current = new Promise<void>(resolve => { release = resolve; });
+    const tail = previous.then(() => current);
+    this.pendingMutations.set(id, tail);
+    await previous;
+    try {
+      return await operation();
+    } finally {
+      release();
+      void tail.then(() => {
+        if (this.pendingMutations.get(id) === tail) this.pendingMutations.delete(id);
+      });
+    }
+  }
+
   async update(id: string, params: UpdateMilestoneParams): Promise<Milestone> {
     await this.init();
     const db = await this.getDb();
     if (!db) {
-      const existing = this.memoryMilestones.get(id);
-      if (!existing) throw new Error(`Milestone not found: ${id}`);
-      const statusChanging = params.status !== undefined && params.status !== (existing.status ?? 'ACTIVE');
-      const nextStatus = statusChanging ? params.status! : existing.status;
-      const stamp = statusChanging && nextStatus === 'COMPLETED'
-        ? resolveCompletionStamp(this.now())
-        : undefined;
+      return this.withMutation(id, async () => {
+        const existing = this.memoryMilestones.get(id);
+        if (!existing) throw new Error(`Milestone not found: ${id}`);
+        const statusChanging = params.status !== undefined && params.status !== (existing.status ?? 'ACTIVE');
+        const nextStatus = statusChanging ? params.status! : existing.status;
+        const stamp = statusChanging && nextStatus === 'COMPLETED'
+          ? resolveCompletionStamp(this.now())
+          : undefined;
 
-      const updated: Milestone = {
-        ...existing,
-        title: params.title !== undefined ? params.title.trim() : existing.title,
-        description: params.description !== undefined ? (params.description?.trim() || undefined) : existing.description,
-        categoryId: params.categoryId !== undefined ? (params.categoryId || undefined) : existing.categoryId,
-        targetDate: params.targetDate !== undefined ? (params.targetDate?.trim() || undefined) : existing.targetDate,
-        colorTheme: params.colorTheme !== undefined ? params.colorTheme : existing.colorTheme,
-        status: nextStatus,
-        completedAt: statusChanging ? stamp?.completedAt : existing.completedAt,
-      };
+        const updated: Milestone = {
+          ...existing,
+          title: params.title !== undefined ? params.title.trim() : existing.title,
+          description: params.description !== undefined ? (params.description?.trim() || undefined) : existing.description,
+          categoryId: params.categoryId !== undefined ? (params.categoryId || undefined) : existing.categoryId,
+          targetDate: params.targetDate !== undefined ? (params.targetDate?.trim() || undefined) : existing.targetDate,
+          colorTheme: params.colorTheme !== undefined ? params.colorTheme : existing.colorTheme,
+          status: nextStatus,
+          completedAt: statusChanging ? stamp?.completedAt : existing.completedAt,
+        };
 
-      if (statusChanging) {
-        await this.goalRepo.updateStatusByMilestoneId(id, nextStatus, { stamp });
-      }
-      this.memoryMilestones.set(id, updated);
-      return updated;
+        if (statusChanging) {
+          await this.goalRepo.updateStatusByMilestoneId(id, nextStatus, { stamp });
+        }
+        this.memoryMilestones.set(id, updated);
+        return updated;
+      });
     }
 
     const existing = await this.findById(id);
@@ -218,21 +238,28 @@ export class SqliteMilestoneRepository implements IMilestoneRepository {
     const stamp = statusChanging && status === 'COMPLETED' ? resolveCompletionStamp(this.now()) : undefined;
 
     if (statusChanging) {
-      // A cascata acontece dentro do gatilho, na mesma instrução que persiste
-      // todos os campos do editor. Falha em qualquer filha reverte o todo.
+      // Uma única instrução aplica os metadados sempre e só troca status/marcas
+      // se a linha ainda estiver no estado lido. Um editor concorrente não
+      // sobrescreve uma conclusão já publicada e o gatilho dispara uma vez.
+      const expectedStatus = existing.status ?? 'ACTIVE';
       await db.execute(
         `UPDATE milestones SET
           title = $1, description = $2, category_id = $3, target_date = $4, color_theme = $5,
-          status = $6, completed_at = $7, completed_local_date = $8
-        WHERE id = $9`,
+          status = CASE WHEN COALESCE(status, 'ACTIVE') = $6 THEN $7 ELSE status END,
+          completed_at = CASE WHEN COALESCE(status, 'ACTIVE') = $8 THEN $9 ELSE completed_at END,
+          completed_local_date = CASE WHEN COALESCE(status, 'ACTIVE') = $10 THEN $11 ELSE completed_local_date END
+        WHERE id = $12`,
         [
           title,
           description,
           categoryId,
           targetDate,
           colorTheme,
+          expectedStatus,
           status,
+          expectedStatus,
           stamp?.completedAt ?? null,
+          expectedStatus,
           stamp?.completedLocalDate ?? null,
           id,
         ]
@@ -248,51 +275,54 @@ export class SqliteMilestoneRepository implements IMilestoneRepository {
       );
     }
 
-    return {
-      ...existing,
-      title,
-      description: description ?? undefined,
-      categoryId: categoryId ?? undefined,
-      targetDate: targetDate ?? undefined,
-      colorTheme,
-      status,
-      completedAt: statusChanging ? stamp?.completedAt : existing.completedAt,
-    };
+    const persisted = await this.findById(id);
+    if (!persisted) throw new Error(`Milestone not found after update: ${id}`);
+    return persisted;
   }
 
   async updateStatus(id: string, status: MilestoneStatus): Promise<Milestone> {
     await this.init();
     const db = await this.getDb();
     if (!db) {
-      const existing = this.memoryMilestones.get(id);
-      if (!existing) throw new Error(`Milestone not found: ${id}`);
-      if ((existing.status ?? 'ACTIVE') === status) return existing;
-      const stamp = status === 'COMPLETED' ? resolveCompletionStamp(this.now()) : undefined;
-      const updated: Milestone = {
-        ...existing,
-        status,
-        completedAt: stamp?.completedAt,
-      };
-      await this.goalRepo.updateStatusByMilestoneId(id, status, { stamp });
-      this.memoryMilestones.set(id, updated);
-      return updated;
+      return this.withMutation(id, async () => {
+        const existing = this.memoryMilestones.get(id);
+        if (!existing) throw new Error(`Milestone not found: ${id}`);
+        if ((existing.status ?? 'ACTIVE') === status) return existing;
+        const stamp = status === 'COMPLETED' ? resolveCompletionStamp(this.now()) : undefined;
+        const updated: Milestone = {
+          ...existing,
+          status,
+          completedAt: stamp?.completedAt,
+        };
+        await this.goalRepo.updateStatusByMilestoneId(id, status, { stamp });
+        this.memoryMilestones.set(id, updated);
+        return updated;
+      });
     }
 
     const existing = await this.findById(id);
     if (!existing) throw new Error(`Milestone not found: ${id}`);
-    if ((existing.status ?? 'ACTIVE') === status) return existing;
+    const expectedStatus = existing.status ?? 'ACTIVE';
+    if (expectedStatus === status) {
+      const persisted = await this.findById(id);
+      return persisted ?? existing;
+    }
     const stamp = status === 'COMPLETED' ? resolveCompletionStamp(this.now()) : undefined;
 
+    // Só troca o estado se a linha ainda estiver no estado lido. Uma segunda
+    // conclusão concorrente não reescreve pai nem filhas, então o gatilho e a
+    // leitura de relógio valem uma única vez; o retorno vem da linha publicada.
     await db.execute(
-      'UPDATE milestones SET status = $1, completed_at = $2, completed_local_date = $3 WHERE id = $4',
-      [status, stamp?.completedAt ?? null, stamp?.completedLocalDate ?? null, id]
+      `UPDATE milestones SET
+        status = CASE WHEN COALESCE(status, 'ACTIVE') = $1 THEN $2 ELSE status END,
+        completed_at = CASE WHEN COALESCE(status, 'ACTIVE') = $3 THEN $4 ELSE completed_at END,
+        completed_local_date = CASE WHEN COALESCE(status, 'ACTIVE') = $5 THEN $6 ELSE completed_local_date END
+      WHERE id = $7`,
+      [expectedStatus, status, expectedStatus, stamp?.completedAt ?? null, expectedStatus, stamp?.completedLocalDate ?? null, id]
     );
 
-    return {
-      ...existing,
-      status,
-      completedAt: stamp?.completedAt,
-    };
+    const persisted = await this.findById(id);
+    return persisted ?? existing;
   }
 
   async deactivate(id: string): Promise<void> {

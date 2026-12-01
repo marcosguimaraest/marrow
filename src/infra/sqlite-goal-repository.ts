@@ -365,12 +365,9 @@ export class SqliteGoalRepository implements IGoalRepository {
       );
     }
 
-    return {
-      ...updated,
-      status,
-      completedAt,
-      completedLocalDate,
-    };
+    const persisted = await this.findById(id);
+    if (!persisted) throw new Error(`Goal not found after update: ${id}`);
+    return persisted;
   }
 
   async deactivateGoal(id: string): Promise<void> {
@@ -443,6 +440,8 @@ export async function migrateGoalsSchema(db: GoalDatabase): Promise<void> {
  * Usa o instante created_at no fuso local da migração. Sem instante confiável,
  * mantém o registro com date NULL para que ele fique fora da consulta diária.
  * Datas já válidas nunca são reescritas, preservando reparos anteriores.
+ * Resultados fora da faixa civil (ano negativo ou com mais de quatro dígitos)
+ * também viram NULL antes de qualquer gravação.
  */
 export async function repairLegacyDailyGoalDates(db: GoalDatabase): Promise<void> {
   const rows: Array<{ id: string; date: string | null; created_at: string | null }> = await db.select(
@@ -452,7 +451,8 @@ export async function repairLegacyDailyGoalDates(db: GoalDatabase): Promise<void
   for (const row of rows) {
     if (isValidDateString(row.date)) continue;
 
-    const repaired = deriveLocalDateFromCreatedAt(row.created_at);
+    const derived = deriveLocalDateFromCreatedAt(row.created_at);
+    const repaired = derived && isValidDateString(derived) ? derived : null;
     if (repaired) {
       if (repaired !== row.date) {
         await db.execute('UPDATE goals SET date = $1 WHERE id = $2', [repaired, row.id]);
