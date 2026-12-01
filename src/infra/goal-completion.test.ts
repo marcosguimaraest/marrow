@@ -216,7 +216,7 @@ describe('Goal completion cascade retry in the in-memory milestone repository', 
   it('rolls the milestone status back on cascade failure and reapplies it on retry', async () => {
     const sessions = new InMemorySessionRepository();
     const goals = new InMemoryGoalRepository(sessions, () => COMPLETION_INSTANT);
-    const milestones = new InMemoryMilestoneRepository(goals, sessions);
+    const milestones = new InMemoryMilestoneRepository(goals, sessions, () => COMPLETION_INSTANT);
     await goals.init();
     await milestones.init();
     const milestone = await milestones.create({ title: 'Marco com falha transitória' });

@@ -1,4 +1,4 @@
-import type { IGoalRepository } from '../domain/goal-repository';
+import type { IGoalRepository, MilestoneGoalTransition } from '../domain/goal-repository';
 import type { ISessionRepository } from '../domain/session-repository';
 import {
   type Goal,
@@ -13,7 +13,8 @@ import {
 } from '../domain/goal';
 import { DEFAULT_GOAL_SEEDS } from './in-memory-goal-repository';
 import { CREATE_GOALS_TABLE_SQL } from './sqlite-schema';
-import { deriveLocalDateFromCreatedAt, getLocalDateString, isValidDateString } from '../domain/date-utils';
+import { deriveLocalDateFromCreatedAt, isValidDateString } from '../domain/date-utils';
+import { resolveCompletionStamp } from '../domain/goal-completion';
 
 export interface GoalDatabase {
   execute(sql: string, params?: unknown[]): Promise<unknown>;
@@ -147,10 +148,7 @@ export class SqliteGoalRepository implements IGoalRepository {
   async updateStatus(id: string, status: GoalStatus, completedAtStr?: string): Promise<Goal> {
     await this.init();
     const now = this.now();
-    const completedAt = status === 'COMPLETED' ? (completedAtStr || now.toISOString()) : null;
-    const completedLocalDate = completedAt
-      ? getLocalDateString(completedAtStr ? new Date(completedAtStr) : now)
-      : null;
+    const stamp = status === 'COMPLETED' ? resolveCompletionStamp(now, completedAtStr) : null;
     const db = await this.getDb();
     if (!db) {
       const existing = this.memoryGoals.get(id);
@@ -158,17 +156,17 @@ export class SqliteGoalRepository implements IGoalRepository {
       const updated: Goal = {
         ...existing,
         status,
-        completedAt: completedAt ?? undefined,
-        completedLocalDate: completedLocalDate ?? undefined,
+        completedAt: stamp?.completedAt,
+        completedLocalDate: stamp?.completedLocalDate,
       };
       this.memoryGoals.set(id, updated);
       return updated;
     }
 
-    if (completedAt) {
+    if (stamp) {
       await db.execute(
         'UPDATE goals SET status = $1, completed_at = $2, completed_local_date = $3 WHERE id = $4',
-        [status, completedAt, completedLocalDate, id]
+        [status, stamp.completedAt, stamp.completedLocalDate, id]
       );
     } else {
       await db.execute(
@@ -181,31 +179,37 @@ export class SqliteGoalRepository implements IGoalRepository {
     return updated;
   }
 
-  async updateStatusByMilestoneId(milestoneId: string, status: GoalStatus): Promise<void> {
+  async updateStatusByMilestoneId(
+    milestoneId: string,
+    status: GoalStatus,
+    transition: MilestoneGoalTransition = {}
+  ): Promise<void> {
     await this.init();
-    const now = this.now();
-    const completedAt = status === 'COMPLETED' ? now.toISOString() : null;
-    const completedLocalDate = completedAt ? getLocalDateString(now) : null;
+    const stamp = status === 'COMPLETED'
+      ? transition.stamp ?? resolveCompletionStamp(this.now())
+      : null;
     const db = await this.getDb();
     if (!db) {
       for (const goal of this.memoryGoals.values()) {
         if (goal.milestoneId === milestoneId && goal.isActive !== false) {
           goal.status = status;
-          goal.completedAt = completedAt ?? undefined;
-          goal.completedLocalDate = completedLocalDate ?? undefined;
+          goal.completedAt = stamp?.completedAt;
+          goal.completedLocalDate = stamp?.completedLocalDate;
         }
       }
       return;
     }
 
-    if (completedAt) {
+    if (stamp) {
       await db.execute(
-        'UPDATE goals SET status = $1, completed_at = $2, completed_local_date = $3 WHERE milestone_id = $4 AND is_active != 0',
-        [status, completedAt, completedLocalDate, milestoneId]
+        `UPDATE goals SET status = $1, completed_at = $2, completed_local_date = $3
+          WHERE milestone_id = $4 AND COALESCE(is_active, 1) != 0`,
+        [status, stamp.completedAt, stamp.completedLocalDate, milestoneId]
       );
     } else {
       await db.execute(
-        'UPDATE goals SET status = $1, completed_at = NULL, completed_local_date = NULL WHERE milestone_id = $2 AND is_active != 0',
+        `UPDATE goals SET status = $1, completed_at = NULL, completed_local_date = NULL
+          WHERE milestone_id = $2 AND COALESCE(is_active, 1) != 0`,
         [status, milestoneId]
       );
     }
@@ -275,39 +279,98 @@ export class SqliteGoalRepository implements IGoalRepository {
     if (!db) {
       const existing = this.memoryGoals.get(id);
       if (!existing) throw new Error(`Goal not found: ${id}`);
-      const updated = updateGoalEntity(existing, params, this.now());
+      const now = this.now();
+      const statusChanging = params.status !== undefined && params.status !== (existing.status ?? 'ACTIVE');
+      const updated = updateGoalEntity(existing, params, now);
+      if (!statusChanging) {
+        updated.status = existing.status;
+        updated.completedAt = existing.completedAt;
+        updated.completedLocalDate = existing.completedLocalDate;
+      } else if (params.status === 'COMPLETED') {
+        const stamp = resolveCompletionStamp(now);
+        updated.completedAt = stamp.completedAt;
+        updated.completedLocalDate = stamp.completedLocalDate;
+      } else {
+        updated.completedAt = undefined;
+        updated.completedLocalDate = undefined;
+      }
       this.memoryGoals.set(id, updated);
       return updated;
     }
 
     const existing = await this.findById(id);
     if (!existing) throw new Error(`Goal not found: ${id}`);
-    const updated = updateGoalEntity(existing, params, this.now());
+    const now = this.now();
+    const statusChanging = params.status !== undefined && params.status !== (existing.status ?? 'ACTIVE');
+    const updated = updateGoalEntity(existing, params, now);
+    let status = existing.status;
+    let completedAt = existing.completedAt;
+    let completedLocalDate = existing.completedLocalDate;
+    if (statusChanging) {
+      status = params.status;
+      if (status === 'COMPLETED') {
+        const stamp = resolveCompletionStamp(now);
+        completedAt = stamp.completedAt;
+        completedLocalDate = stamp.completedLocalDate;
+      } else {
+        completedAt = undefined;
+        completedLocalDate = undefined;
+      }
+    }
 
-    await db.execute(
-      `UPDATE goals SET
-        title = $1, description = $2, category_id = $3, type = $4,
-        target_duration_sec = $5, date = $6, cycle_id = $7, milestone_id = $8, status = $9, color_theme = $10,
-        completed_at = $11, completed_local_date = $12
-      WHERE id = $13`,
-      [
-        updated.title,
-        updated.description ?? null,
-        updated.categoryId,
-        updated.type,
-        updated.targetDurationSec,
-        updated.date ?? null,
-        updated.cycleId ?? null,
-        updated.milestoneId ?? null,
-        updated.status ?? 'ACTIVE',
-        updated.colorTheme ?? 'FOREST',
-        updated.completedAt ?? null,
-        updated.completedLocalDate ?? null,
-        id,
-      ]
-    );
+    if (statusChanging) {
+      await db.execute(
+        `UPDATE goals SET
+          title = $1, description = $2, category_id = $3, type = $4,
+          target_duration_sec = $5, date = $6, cycle_id = $7, milestone_id = $8,
+          status = $9, color_theme = $10, completed_at = $11, completed_local_date = $12
+        WHERE id = $13`,
+        [
+          updated.title,
+          updated.description ?? null,
+          updated.categoryId,
+          updated.type,
+          updated.targetDurationSec,
+          updated.date ?? null,
+          updated.cycleId ?? null,
+          updated.milestoneId ?? null,
+          status,
+          updated.colorTheme ?? 'FOREST',
+          completedAt ?? null,
+          completedLocalDate ?? null,
+          id,
+        ]
+      );
+    } else {
+      // Metadados não podem sobrescrever um status ou marcas alterados
+      // concorrentemente; as colunas de conclusão nem entram no UPDATE.
+      await db.execute(
+        `UPDATE goals SET
+          title = $1, description = $2, category_id = $3, type = $4,
+          target_duration_sec = $5, date = $6, cycle_id = $7, milestone_id = $8,
+          color_theme = $9
+        WHERE id = $10`,
+        [
+          updated.title,
+          updated.description ?? null,
+          updated.categoryId,
+          updated.type,
+          updated.targetDurationSec,
+          updated.date ?? null,
+          updated.cycleId ?? null,
+          updated.milestoneId ?? null,
+          updated.colorTheme ?? 'FOREST',
+          id,
+        ]
+      );
+    }
 
-    return updated;
+    return {
+      ...updated,
+      status,
+      completedAt,
+      completedLocalDate,
+    };
   }
 
   async deactivateGoal(id: string): Promise<void> {

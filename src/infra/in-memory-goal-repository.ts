@@ -1,6 +1,6 @@
-import type { IGoalRepository } from '../domain/goal-repository';
+import type { IGoalRepository, MilestoneGoalTransition } from '../domain/goal-repository';
 import type { ISessionRepository } from '../domain/session-repository';
-import { getLocalDateString } from '../domain/date-utils';
+import { resolveCompletionStamp } from '../domain/goal-completion';
 import {
   type Goal,
   type GoalStatus,
@@ -91,30 +91,31 @@ export class InMemoryGoalRepository implements IGoalRepository {
     const existing = this.goals.get(id);
     if (!existing) throw new Error(`Goal not found: ${id}`);
     const now = this.now();
-    const completedAt = status === 'COMPLETED' ? (completedAtStr || now.toISOString()) : undefined;
-    const completedLocalDate = completedAt
-      ? getLocalDateString(completedAtStr ? new Date(completedAtStr) : now)
-      : undefined;
+    const stamp = status === 'COMPLETED' ? resolveCompletionStamp(now, completedAtStr) : null;
     const updated: Goal = {
       ...existing,
       status,
-      completedAt,
-      completedLocalDate,
+      completedAt: stamp?.completedAt,
+      completedLocalDate: stamp?.completedLocalDate,
     };
     this.goals.set(id, updated);
     return updated;
   }
 
-  async updateStatusByMilestoneId(milestoneId: string, status: GoalStatus): Promise<void> {
+  async updateStatusByMilestoneId(
+    milestoneId: string,
+    status: GoalStatus,
+    transition: MilestoneGoalTransition = {}
+  ): Promise<void> {
     await this.init();
-    const now = this.now();
-    const completedAt = status === 'COMPLETED' ? now.toISOString() : undefined;
-    const completedLocalDate = completedAt ? getLocalDateString(now) : undefined;
+    const stamp = status === 'COMPLETED'
+      ? transition.stamp ?? resolveCompletionStamp(this.now())
+      : undefined;
     for (const goal of this.goals.values()) {
       if (goal.milestoneId === milestoneId && goal.isActive !== false) {
         goal.status = status;
-        goal.completedAt = completedAt;
-        goal.completedLocalDate = completedLocalDate;
+        goal.completedAt = stamp?.completedAt;
+        goal.completedLocalDate = stamp?.completedLocalDate;
       }
     }
   }
@@ -160,7 +161,23 @@ export class InMemoryGoalRepository implements IGoalRepository {
       throw new Error(`Goal not found: ${id}`);
     }
 
-    const updated = updateGoalEntity(existing, params, this.now());
+    const now = this.now();
+    const statusChanging = params.status !== undefined && params.status !== (existing.status ?? 'ACTIVE');
+    const updated = updateGoalEntity(existing, params, now);
+    if (!statusChanging) {
+      // Uma edição de metadados nunca reescreve status nem marcas retidas,
+      // inclusive quando o editor reenvia o status atual sem alterá-lo.
+      updated.status = existing.status;
+      updated.completedAt = existing.completedAt;
+      updated.completedLocalDate = existing.completedLocalDate;
+    } else if (params.status === 'COMPLETED') {
+      const stamp = resolveCompletionStamp(now);
+      updated.completedAt = stamp.completedAt;
+      updated.completedLocalDate = stamp.completedLocalDate;
+    } else {
+      updated.completedAt = undefined;
+      updated.completedLocalDate = undefined;
+    }
     this.goals.set(id, updated);
     return updated;
   }

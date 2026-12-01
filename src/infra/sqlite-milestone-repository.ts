@@ -11,8 +11,13 @@ import {
   calculateMilestoneProgress,
 } from '../domain/milestone';
 import { calculateGoalProgress, type GoalWithProgress } from '../domain/goal';
-import { CREATE_MILESTONES_TABLE_SQL } from './sqlite-schema';
+import { resolveCompletionStamp } from '../domain/goal-completion';
 import { getLocalDateString } from '../domain/date-utils';
+import {
+  CREATE_MILESTONE_STATUS_CASCADE_TRIGGER_SQL,
+  CREATE_MILESTONES_TABLE_SQL,
+} from './sqlite-schema';
+import type { GoalDatabase } from './sqlite-goal-repository';
 
 interface MilestoneRow {
   id: string;
@@ -25,6 +30,7 @@ interface MilestoneRow {
   is_active?: number;
   created_at: string;
   completed_at: string | null;
+  completed_local_date?: string | null;
 }
 
 export class SqliteMilestoneRepository implements IMilestoneRepository {
@@ -35,20 +41,44 @@ export class SqliteMilestoneRepository implements IMilestoneRepository {
 
   constructor(
     private goalRepo: IGoalRepository,
-    private sessionRepo: ISessionRepository
+    private sessionRepo: ISessionRepository,
+    private now: () => Date = () => new Date(),
+    private injectedDb: GoalDatabase | null = null
   ) {
     this.isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
   }
 
   private async getDb(): Promise<any> {
+    if (this.injectedDb) {
+      if (!this.dbPromise) {
+        this.dbPromise = (async () => {
+          try {
+            // Garante que a tabela de metas e suas colunas existam antes de
+            // instalar o gatilho da cascata.
+            await this.goalRepo.init();
+            const db = this.injectedDb!;
+            await db.execute(CREATE_MILESTONES_TABLE_SQL);
+            await this.migrateSchema(db);
+            await db.execute(CREATE_MILESTONE_STATUS_CASCADE_TRIGGER_SQL);
+            return db;
+          } catch (err) {
+            this.dbPromise = null;
+            throw err;
+          }
+        })();
+      }
+      return this.dbPromise;
+    }
     if (!this.isTauri) return null;
     if (!this.dbPromise) {
       this.dbPromise = (async () => {
         try {
+          await this.goalRepo.init();
           const Database = (await import('@tauri-apps/plugin-sql')).default;
           const db = await Database.load('sqlite:marrow.db');
           await db.execute(CREATE_MILESTONES_TABLE_SQL);
           await this.migrateSchema(db);
+          await db.execute(CREATE_MILESTONE_STATUS_CASCADE_TRIGGER_SQL);
           return db;
         } catch (err) {
           this.dbPromise = null;
@@ -76,6 +106,9 @@ export class SqliteMilestoneRepository implements IMilestoneRepository {
     }
     if (!cols.has('completed_at')) {
       await db.execute('ALTER TABLE milestones ADD COLUMN completed_at TEXT');
+    }
+    if (!cols.has('completed_local_date')) {
+      await db.execute('ALTER TABLE milestones ADD COLUMN completed_local_date TEXT');
     }
     await db.execute('CREATE INDEX IF NOT EXISTS idx_milestones_status ON milestones (status)');
     await db.execute('CREATE INDEX IF NOT EXISTS idx_milestones_category_id ON milestones (category_id)');
@@ -149,6 +182,12 @@ export class SqliteMilestoneRepository implements IMilestoneRepository {
     if (!db) {
       const existing = this.memoryMilestones.get(id);
       if (!existing) throw new Error(`Milestone not found: ${id}`);
+      const statusChanging = params.status !== undefined && params.status !== (existing.status ?? 'ACTIVE');
+      const nextStatus = statusChanging ? params.status! : existing.status;
+      const stamp = statusChanging && nextStatus === 'COMPLETED'
+        ? resolveCompletionStamp(this.now())
+        : undefined;
+
       const updated: Milestone = {
         ...existing,
         title: params.title !== undefined ? params.title.trim() : existing.title,
@@ -156,23 +195,14 @@ export class SqliteMilestoneRepository implements IMilestoneRepository {
         categoryId: params.categoryId !== undefined ? (params.categoryId || undefined) : existing.categoryId,
         targetDate: params.targetDate !== undefined ? (params.targetDate?.trim() || undefined) : existing.targetDate,
         colorTheme: params.colorTheme !== undefined ? params.colorTheme : existing.colorTheme,
-        status: params.status !== undefined ? params.status : existing.status,
+        status: nextStatus,
+        completedAt: statusChanging ? stamp?.completedAt : existing.completedAt,
       };
-      if (params.status === 'COMPLETED' && !existing.completedAt) {
-        updated.completedAt = new Date().toISOString();
-      } else if (params.status && params.status !== 'COMPLETED') {
-        updated.completedAt = undefined;
+
+      if (statusChanging) {
+        await this.goalRepo.updateStatusByMilestoneId(id, nextStatus, { stamp });
       }
       this.memoryMilestones.set(id, updated);
-      if (params.status && params.status !== existing.status) {
-        try {
-          await this.goalRepo.updateStatusByMilestoneId(id, params.status);
-        } catch (error) {
-          // A falha na cascata não deve deixar o marco à frente das metas filhas.
-          this.memoryMilestones.set(id, existing);
-          throw error;
-        }
-      }
       return updated;
     }
 
@@ -184,35 +214,38 @@ export class SqliteMilestoneRepository implements IMilestoneRepository {
     const targetDate = params.targetDate !== undefined ? (params.targetDate?.trim() || null) : (existing.targetDate ?? null);
     const colorTheme = params.colorTheme !== undefined ? params.colorTheme : (existing.colorTheme || 'FOREST');
     const status = params.status !== undefined ? params.status : existing.status;
-    const completedAt = status === 'COMPLETED' ? (existing.completedAt || new Date().toISOString()) : null;
+    const statusChanging = params.status !== undefined && params.status !== (existing.status ?? 'ACTIVE');
+    const stamp = statusChanging && status === 'COMPLETED' ? resolveCompletionStamp(this.now()) : undefined;
 
-    await db.execute(
-      `UPDATE milestones SET
-        title = $1, description = $2, category_id = $3, target_date = $4, color_theme = $5, status = $6, completed_at = $7
-      WHERE id = $8`,
-      [
-        title,
-        description,
-        categoryId,
-        targetDate,
-        colorTheme,
-        status,
-        completedAt,
-        id,
-      ]
-    );
-
-    if (params.status !== undefined && params.status !== existing.status) {
-      try {
-        await this.goalRepo.updateStatusByMilestoneId(id, params.status);
-      } catch (error) {
-        // Reverte o estado do marco para que uma nova tentativa repita a cascata.
-        await db.execute(
-          'UPDATE milestones SET status = $1, completed_at = $2 WHERE id = $3',
-          [existing.status, existing.completedAt ?? null, id]
-        );
-        throw error;
-      }
+    if (statusChanging) {
+      // A cascata acontece dentro do gatilho, na mesma instrução que persiste
+      // todos os campos do editor. Falha em qualquer filha reverte o todo.
+      await db.execute(
+        `UPDATE milestones SET
+          title = $1, description = $2, category_id = $3, target_date = $4, color_theme = $5,
+          status = $6, completed_at = $7, completed_local_date = $8
+        WHERE id = $9`,
+        [
+          title,
+          description,
+          categoryId,
+          targetDate,
+          colorTheme,
+          status,
+          stamp?.completedAt ?? null,
+          stamp?.completedLocalDate ?? null,
+          id,
+        ]
+      );
+    } else {
+      // Edição de metadados: a coluna status fica fora do UPDATE para que o
+      // gatilho da cascata nunca seja disparado por engano.
+      await db.execute(
+        `UPDATE milestones SET
+          title = $1, description = $2, category_id = $3, target_date = $4, color_theme = $5
+        WHERE id = $6`,
+        [title, description, categoryId, targetDate, colorTheme, id]
+      );
     }
 
     return {
@@ -223,55 +256,42 @@ export class SqliteMilestoneRepository implements IMilestoneRepository {
       targetDate: targetDate ?? undefined,
       colorTheme,
       status,
-      completedAt: completedAt ?? undefined,
+      completedAt: statusChanging ? stamp?.completedAt : existing.completedAt,
     };
   }
 
   async updateStatus(id: string, status: MilestoneStatus): Promise<Milestone> {
     await this.init();
     const db = await this.getDb();
-    const completedAt = status === 'COMPLETED' ? new Date().toISOString() : null;
-
     if (!db) {
       const existing = this.memoryMilestones.get(id);
       if (!existing) throw new Error(`Milestone not found: ${id}`);
+      if ((existing.status ?? 'ACTIVE') === status) return existing;
+      const stamp = status === 'COMPLETED' ? resolveCompletionStamp(this.now()) : undefined;
       const updated: Milestone = {
         ...existing,
         status,
-        completedAt: completedAt ?? undefined,
+        completedAt: stamp?.completedAt,
       };
+      await this.goalRepo.updateStatusByMilestoneId(id, status, { stamp });
       this.memoryMilestones.set(id, updated);
-      try {
-        await this.goalRepo.updateStatusByMilestoneId(id, status);
-      } catch (error) {
-        this.memoryMilestones.set(id, existing);
-        throw error;
-      }
       return updated;
     }
 
     const existing = await this.findById(id);
     if (!existing) throw new Error(`Milestone not found: ${id}`);
+    if ((existing.status ?? 'ACTIVE') === status) return existing;
+    const stamp = status === 'COMPLETED' ? resolveCompletionStamp(this.now()) : undefined;
 
     await db.execute(
-      'UPDATE milestones SET status = $1, completed_at = $2 WHERE id = $3',
-      [status, completedAt, id]
+      'UPDATE milestones SET status = $1, completed_at = $2, completed_local_date = $3 WHERE id = $4',
+      [status, stamp?.completedAt ?? null, stamp?.completedLocalDate ?? null, id]
     );
-
-    try {
-      await this.goalRepo.updateStatusByMilestoneId(id, status);
-    } catch (error) {
-      await db.execute(
-        'UPDATE milestones SET status = $1, completed_at = $2 WHERE id = $3',
-        [existing.status, existing.completedAt ?? null, id]
-      );
-      throw error;
-    }
 
     return {
       ...existing,
       status,
-      completedAt: completedAt ?? undefined,
+      completedAt: stamp?.completedAt,
     };
   }
 

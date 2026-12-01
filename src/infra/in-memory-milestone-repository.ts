@@ -11,6 +11,7 @@ import {
   calculateMilestoneProgress,
 } from '../domain/milestone';
 import { calculateGoalProgress, type GoalWithProgress } from '../domain/goal';
+import { resolveCompletionStamp } from '../domain/goal-completion';
 import { getLocalDateString } from '../domain/date-utils';
 
 export class InMemoryMilestoneRepository implements IMilestoneRepository {
@@ -19,7 +20,8 @@ export class InMemoryMilestoneRepository implements IMilestoneRepository {
 
   constructor(
     private goalRepo: IGoalRepository,
-    private sessionRepo: ISessionRepository
+    private sessionRepo: ISessionRepository,
+    private now: () => Date = () => new Date()
   ) {}
 
   async init(): Promise<void> {
@@ -51,6 +53,12 @@ export class InMemoryMilestoneRepository implements IMilestoneRepository {
       throw new Error(`Milestone not found: ${id}`);
     }
 
+    const statusChanging = params.status !== undefined && params.status !== (existing.status ?? 'ACTIVE');
+    const nextStatus = statusChanging ? params.status! : existing.status;
+    const stamp = statusChanging && nextStatus === 'COMPLETED'
+      ? resolveCompletionStamp(this.now())
+      : undefined;
+
     const updated: Milestone = {
       ...existing,
       title: params.title !== undefined ? params.title.trim() : existing.title,
@@ -58,26 +66,16 @@ export class InMemoryMilestoneRepository implements IMilestoneRepository {
       categoryId: params.categoryId !== undefined ? (params.categoryId || undefined) : existing.categoryId,
       targetDate: params.targetDate !== undefined ? (params.targetDate?.trim() || undefined) : existing.targetDate,
       colorTheme: params.colorTheme !== undefined ? params.colorTheme : existing.colorTheme,
-      status: params.status !== undefined ? params.status : existing.status,
+      status: nextStatus,
+      completedAt: statusChanging ? stamp?.completedAt : existing.completedAt,
     };
 
-    if (params.status === 'COMPLETED' && !existing.completedAt) {
-      updated.completedAt = new Date().toISOString();
-    } else if (params.status && params.status !== 'COMPLETED') {
-      updated.completedAt = undefined;
+    if (statusChanging) {
+      // A cascata síncrona conclui antes de o marco mudar; uma falha deixa o
+      // estado anterior intacto para a próxima tentativa.
+      await this.goalRepo.updateStatusByMilestoneId(id, nextStatus, { stamp });
     }
-
     this.milestones.set(id, updated);
-
-    if (params.status !== undefined && params.status !== existing.status) {
-      try {
-        await this.goalRepo.updateStatusByMilestoneId(id, params.status);
-      } catch (error) {
-        // A falha na cascata não deve deixar o marco à frente das metas filhas.
-        this.milestones.set(id, existing);
-        throw error;
-      }
-    }
 
     return updated;
   }
@@ -88,21 +86,17 @@ export class InMemoryMilestoneRepository implements IMilestoneRepository {
     if (!existing) {
       throw new Error(`Milestone not found: ${id}`);
     }
+    if ((existing.status ?? 'ACTIVE') === status) return existing;
 
+    const stamp = status === 'COMPLETED' ? resolveCompletionStamp(this.now()) : undefined;
     const updated: Milestone = {
       ...existing,
       status,
-      completedAt: status === 'COMPLETED' ? new Date().toISOString() : undefined,
+      completedAt: stamp?.completedAt,
     };
-    this.milestones.set(id, updated);
 
-    // Cascata explícita para todas as metas vinculadas
-    try {
-      await this.goalRepo.updateStatusByMilestoneId(id, status);
-    } catch (error) {
-      this.milestones.set(id, existing);
-      throw error;
-    }
+    await this.goalRepo.updateStatusByMilestoneId(id, status, { stamp });
+    this.milestones.set(id, updated);
 
     return updated;
   }
