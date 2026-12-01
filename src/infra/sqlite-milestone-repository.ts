@@ -228,50 +228,34 @@ export class SqliteMilestoneRepository implements IMilestoneRepository {
 
     const existing = await this.findById(id);
     if (!existing) throw new Error(`Milestone not found: ${id}`);
-    const title = params.title !== undefined ? params.title.trim() : existing.title;
-    const description = params.description !== undefined ? (params.description?.trim() || null) : (existing.description ?? null);
-    const categoryId = params.categoryId !== undefined ? (params.categoryId || null) : (existing.categoryId ?? null);
-    const targetDate = params.targetDate !== undefined ? (params.targetDate?.trim() || null) : (existing.targetDate ?? null);
-    const colorTheme = params.colorTheme !== undefined ? params.colorTheme : (existing.colorTheme || 'FOREST');
-    const status = params.status !== undefined ? params.status : existing.status;
-    const statusChanging = params.status !== undefined && params.status !== (existing.status ?? 'ACTIVE');
-    const stamp = statusChanging && status === 'COMPLETED' ? resolveCompletionStamp(this.now()) : undefined;
 
-    if (statusChanging) {
-      // Uma única instrução aplica os metadados sempre e só troca status/marcas
-      // se a linha ainda estiver no estado lido. Um editor concorrente não
-      // sobrescreve uma conclusão já publicada e o gatilho dispara uma vez.
-      const expectedStatus = existing.status ?? 'ACTIVE';
-      await db.execute(
-        `UPDATE milestones SET
-          title = $1, description = $2, category_id = $3, target_date = $4, color_theme = $5,
-          status = CASE WHEN COALESCE(status, 'ACTIVE') = $6 THEN $7 ELSE status END,
-          completed_at = CASE WHEN COALESCE(status, 'ACTIVE') = $8 THEN $9 ELSE completed_at END,
-          completed_local_date = CASE WHEN COALESCE(status, 'ACTIVE') = $10 THEN $11 ELSE completed_local_date END
-        WHERE id = $12`,
-        [
-          title,
-          description,
-          categoryId,
-          targetDate,
-          colorTheme,
-          expectedStatus,
-          status,
-          expectedStatus,
-          stamp?.completedAt ?? null,
-          expectedStatus,
-          stamp?.completedLocalDate ?? null,
-          id,
-        ]
+    const assignments: string[] = [];
+    const values: unknown[] = [];
+    const bind = (value: unknown): string => {
+      values.push(value);
+      return `$${values.length}`;
+    };
+
+    if (params.title !== undefined) assignments.push(`title = ${bind(params.title.trim())}`);
+    if (params.description !== undefined) assignments.push(`description = ${bind(params.description?.trim() || null)}`);
+    if (params.categoryId !== undefined) assignments.push(`category_id = ${bind(params.categoryId || null)}`);
+    if (params.targetDate !== undefined) assignments.push(`target_date = ${bind(params.targetDate?.trim() || null)}`);
+    if (params.colorTheme !== undefined) assignments.push(`color_theme = ${bind(params.colorTheme)}`);
+
+    if (params.status !== undefined) {
+      const target = params.status;
+      const stamp = target === 'COMPLETED' ? resolveCompletionStamp(this.now()) : undefined;
+      assignments.push(
+        `status = CASE WHEN COALESCE(status, 'ACTIVE') <> ${bind(target)} THEN ${bind(target)} ELSE status END`,
+        `completed_at = CASE WHEN COALESCE(status, 'ACTIVE') <> ${bind(target)} THEN ${bind(stamp?.completedAt ?? null)} ELSE completed_at END`,
+        `completed_local_date = CASE WHEN COALESCE(status, 'ACTIVE') <> ${bind(target)} THEN ${bind(stamp?.completedLocalDate ?? null)} ELSE completed_local_date END`
       );
-    } else {
-      // Edição de metadados: a coluna status fica fora do UPDATE para que o
-      // gatilho da cascata nunca seja disparado por engano.
+    }
+
+    if (assignments.length > 0) {
       await db.execute(
-        `UPDATE milestones SET
-          title = $1, description = $2, category_id = $3, target_date = $4, color_theme = $5
-        WHERE id = $6`,
-        [title, description, categoryId, targetDate, colorTheme, id]
+        `UPDATE milestones SET ${assignments.join(', ')} WHERE id = ${bind(id)}`,
+        values
       );
     }
 
@@ -302,23 +286,18 @@ export class SqliteMilestoneRepository implements IMilestoneRepository {
 
     const existing = await this.findById(id);
     if (!existing) throw new Error(`Milestone not found: ${id}`);
-    const expectedStatus = existing.status ?? 'ACTIVE';
-    if (expectedStatus === status) {
-      const persisted = await this.findById(id);
-      return persisted ?? existing;
-    }
     const stamp = status === 'COMPLETED' ? resolveCompletionStamp(this.now()) : undefined;
 
-    // Só troca o estado se a linha ainda estiver no estado lido. Uma segunda
-    // conclusão concorrente não reescreve pai nem filhas, então o gatilho e a
-    // leitura de relógio valem uma única vez; o retorno vem da linha publicada.
+    // A decisão usa a linha atual dentro do próprio UPDATE. Alvos iguais não
+    // reescrevem o carimbo nem cascateiam; alvos diferentes são a última
+    // escrita explícita e o gatilho aplica o estado a todas as filhas ativas.
     await db.execute(
       `UPDATE milestones SET
-        status = CASE WHEN COALESCE(status, 'ACTIVE') = $1 THEN $2 ELSE status END,
-        completed_at = CASE WHEN COALESCE(status, 'ACTIVE') = $3 THEN $4 ELSE completed_at END,
-        completed_local_date = CASE WHEN COALESCE(status, 'ACTIVE') = $5 THEN $6 ELSE completed_local_date END
+        status = CASE WHEN COALESCE(status, 'ACTIVE') <> $1 THEN $2 ELSE status END,
+        completed_at = CASE WHEN COALESCE(status, 'ACTIVE') <> $3 THEN $4 ELSE completed_at END,
+        completed_local_date = CASE WHEN COALESCE(status, 'ACTIVE') <> $5 THEN $6 ELSE completed_local_date END
       WHERE id = $7`,
-      [expectedStatus, status, expectedStatus, stamp?.completedAt ?? null, expectedStatus, stamp?.completedLocalDate ?? null, id]
+      [status, status, status, stamp?.completedAt ?? null, status, stamp?.completedLocalDate ?? null, id]
     );
 
     const persisted = await this.findById(id);
@@ -329,12 +308,13 @@ export class SqliteMilestoneRepository implements IMilestoneRepository {
     await this.init();
     const db = await this.getDb();
     if (!db) {
-      const existing = this.memoryMilestones.get(id);
-      if (existing) {
-        existing.isActive = false;
-        this.memoryMilestones.set(id, existing);
-      }
-      return;
+      return this.withMutation(id, async () => {
+        const existing = this.memoryMilestones.get(id);
+        if (existing) {
+          existing.isActive = false;
+          this.memoryMilestones.set(id, existing);
+        }
+      });
     }
 
     await db.execute('UPDATE milestones SET is_active = 0 WHERE id = $1', [id]);

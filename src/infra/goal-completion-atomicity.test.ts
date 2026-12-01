@@ -27,6 +27,12 @@ const COMPLETION_ISO = '2026-12-01T01:30:00.000Z';
 
 const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve!: () => void;
+  const promise = new Promise<void>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
 interface AdapterHarness {
   adapter: GoalDatabase;
   db: any;
@@ -286,6 +292,44 @@ describe.each(milestoneFactories)('Atomic milestone completion (%s)', (_name, cr
   });
 });
 
+const memoryMilestoneFactories: Array<[string, (now?: () => Date) => MilestoneHarness]> = [
+  ['memory', now => createMemoryHarness(now)],
+  ['sqlite browser fallback', now => createBrowserFallbackHarness(now)],
+];
+
+describe.each(memoryMilestoneFactories)('Memory milestone deactivation race (%s)', (_name, createHarness) => {
+  let harness: MilestoneHarness;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    harness?.close();
+  });
+
+  it('does not resurrect a milestone deactivated while completion is cascading', async () => {
+    harness = createHarness();
+    const milestone = await linkMilestoneGoals(harness);
+    const cascadeEntered = deferred();
+    const releaseCascade = deferred();
+    const original = harness.goals.updateStatusByMilestoneId.bind(harness.goals);
+    vi.spyOn(harness.goals, 'updateStatusByMilestoneId').mockImplementation(async (...args: any[]) => {
+      cascadeEntered.resolve();
+      await releaseCascade.promise;
+      return original(...(args as [string, any, any]));
+    });
+
+    const completion = harness.milestones.updateStatus(milestone.id, 'COMPLETED');
+    await cascadeEntered.promise;
+    const deactivation = harness.milestones.deactivate(milestone.id);
+    await delay(15);
+    releaseCascade.resolve();
+    await Promise.all([completion, deactivation]);
+
+    const persisted = await harness.milestones.findById(milestone.id);
+    expect(persisted?.isActive).toBe(false);
+    expect(persisted?.status).toBe('COMPLETED');
+  });
+});
+
 describe('Atomic milestone completion in real SQLite', () => {
   let dir: string;
 
@@ -504,6 +548,118 @@ describe('Atomic milestone completion in real SQLite', () => {
     } finally {
       stale.close();
       fresh.close();
+    }
+  });
+
+  it('applies a stale different-status transition after a competing completion', async () => {
+    const path = newFile();
+    let reachedStatusWrite!: () => void;
+    const statusWriteStarted = new Promise<void>(resolve => { reachedStatusWrite = resolve; });
+    const archive = createSqliteHarness(path, () => new Date('2026-12-01T00:00:01-03:00'), {
+      beforeExecute: async (sql) => {
+        if (sql.includes('UPDATE milestones SET') && !sql.includes('title =')) {
+          reachedStatusWrite();
+          await delay(60);
+        }
+      },
+    });
+    const fresh = createSqliteHarness(path, () => new Date('2026-11-30T23:59:59-03:00'));
+    try {
+      const milestone = await linkMilestoneGoals(archive);
+
+      const pending = archive.milestones.updateStatus(milestone.id, 'ARCHIVED');
+      await Promise.race([statusWriteStarted, delay(15)]);
+      await fresh.milestones.updateStatus(milestone.id, 'COMPLETED');
+      const archived = await pending;
+
+      expect(archived.status).toBe('ARCHIVED');
+      expect(archived.completedAt).toBeUndefined();
+      const persisted = await archive.milestones.findById(milestone.id);
+      expect(persisted?.status).toBe('ARCHIVED');
+      expect(persisted?.completedAt).toBeUndefined();
+      for (const id of ['child_active', 'child_second']) {
+        const child = await archive.goals.findById(id);
+        expect(child?.status).toBe('ARCHIVED');
+        expect(child?.completedAt).toBeUndefined();
+      }
+    } finally {
+      archive.close();
+      fresh.close();
+    }
+  });
+
+  it('applies a stale editor transition to a different target together with its metadata', async () => {
+    const path = newFile();
+    let reachedStatusWrite!: () => void;
+    const statusWriteStarted = new Promise<void>(resolve => { reachedStatusWrite = resolve; });
+    const editor = createSqliteHarness(path, () => new Date('2026-12-01T00:00:01-03:00'), {
+      beforeExecute: async (sql) => {
+        if (sql.includes('UPDATE milestones SET') && sql.includes('title =')) {
+          reachedStatusWrite();
+          await delay(60);
+        }
+      },
+    });
+    const fresh = createSqliteHarness(path, () => new Date('2026-11-30T23:59:59-03:00'));
+    try {
+      const milestone = await linkMilestoneGoals(editor);
+
+      const pending = editor.milestones.update(milestone.id, {
+        title: 'Título arquivado',
+        status: 'ARCHIVED',
+      });
+      await Promise.race([statusWriteStarted, delay(15)]);
+      await fresh.milestones.updateStatus(milestone.id, 'COMPLETED');
+      const result = await pending;
+
+      expect(result.title).toBe('Título arquivado');
+      expect(result.status).toBe('ARCHIVED');
+      const persisted = await editor.milestones.findById(milestone.id);
+      expect(persisted?.title).toBe('Título arquivado');
+      expect(persisted?.status).toBe('ARCHIVED');
+      for (const id of ['child_active', 'child_second']) {
+        const child = await editor.goals.findById(id);
+        expect(child?.status).toBe('ARCHIVED');
+      }
+    } finally {
+      editor.close();
+      fresh.close();
+    }
+  });
+
+  it('does not overwrite metadata omitted by a partial patch', async () => {
+    const path = newFile();
+    let reachedTitleWrite!: () => void;
+    const titleWriteStarted = new Promise<void>(resolve => { reachedTitleWrite = resolve; });
+    const first = createSqliteHarness(path, () => COMPLETION_INSTANT, {
+      beforeExecute: async (sql) => {
+        if (sql.includes('UPDATE milestones SET') && sql.includes('title =') && !sql.includes('status =')) {
+          reachedTitleWrite();
+          await delay(60);
+        }
+      },
+    });
+    const second = createSqliteHarness(path, () => COMPLETION_INSTANT);
+    try {
+      const milestone = await first.milestones.create({
+        id: 'ms_partial',
+        title: 'Título original',
+        description: 'Descrição original',
+      });
+
+      const pending = first.milestones.update(milestone.id, { title: 'Título novo' });
+      await Promise.race([titleWriteStarted, delay(15)]);
+      await second.milestones.update(milestone.id, { description: 'Descrição concorrente' });
+      const result = await pending;
+
+      expect(result.title).toBe('Título novo');
+      expect(result.description).toBe('Descrição concorrente');
+      const persisted = await first.milestones.findById(milestone.id);
+      expect(persisted?.title).toBe('Título novo');
+      expect(persisted?.description).toBe('Descrição concorrente');
+    } finally {
+      first.close();
+      second.close();
     }
   });
 

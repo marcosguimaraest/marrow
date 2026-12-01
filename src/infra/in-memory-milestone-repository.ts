@@ -125,11 +125,13 @@ export class InMemoryMilestoneRepository implements IMilestoneRepository {
 
   async deactivate(id: string): Promise<void> {
     await this.init();
-    const existing = this.milestones.get(id);
-    if (existing) {
-      existing.isActive = false;
-      this.milestones.set(id, existing);
-    }
+    return this.withMutation(id, async () => {
+      const existing = this.milestones.get(id);
+      if (existing) {
+        existing.isActive = false;
+        this.milestones.set(id, existing);
+      }
+    });
   }
 
   async findMilestonesWithProgress(date: string = getLocalDateString()): Promise<MilestoneWithProgress[]> {
