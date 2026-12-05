@@ -1,20 +1,13 @@
-# Especificação: Timer e pausa técnica
+# Timer and technical pauses
 
-## 1. Escopo
-O domínio do **Timer** é responsável pelo controle de contagem regressiva, gerenciamento de estado do temporizador, pausas técnicas estruturadas e acionamento de alertas sonoros (Web Audio API) e notificações nativas do Windows.
+`TimerEngine` owns countdown state. `SessionService` coordinates records, technical pauses, sound, and expiry. A running countdown ticks once per second. Pausing freezes the remaining focus time. At zero the engine stops ticking and calls the completion handler once for that countdown. [Timer engine](../../src/domain/timer-engine.ts) · [Session service](../../src/services/session-service.ts)
 
-## 2. Máquina de Estados do TimerEngine
-- `IDLE`: Temporizador parado. Aguardando disparo com duração definida.
-- `RUNNING`: Contagem regressiva ativa (disparando ticks a cada segundo).
-- `PAUSED`: Contagem de foco congelada.
-- `COMPLETED`: Contagem zerada. Notificação disparada.
+## Pausing and resuming
 
-## 3. Pausa Técnica
-- **Pausa Definida:** Temporizada em minutos pré-fixados (ex: 15 min, ajustável via steppers ▲ ▼). Ao expirar, emite alerta sonoro de pausa.
-- **Pausa Livre / Indeterminada (`∞`):** Cronômetro de tempo decorrido, mantendo o foco congelado até que o usuário clique em `[ ▶ RETOMAR TRABALHO ]`.
+- The Hub clock starts a ready block, pauses an active block indefinitely, and resumes a paused block. A free pause counts up while focus stays frozen.
+- The concentration view also offers a timed pause. It counts down and plays a pause alert at zero. Focus stays paused until the user resumes it. A user can seal the block directly from a technical pause.
+- The Hub guards start and recovery while an action is pending or a block is active. When starting or recovering a countdown, the service clears the prior focus timer and pause interval before creating the replacement. Returning to the Hub, switching views, losing window focus, and minimizing preserve the running block or pause. [Background session decision](../../.agents/notes/implemented/architecture/2026-10-30-background-session-navigation.md) [Hub actions](../../src/components/ExpandedHubView.svelte) · [Concentration controls](../../src/components/ActiveSessionView.svelte) · [Single window](widget-pip.md)
 
-## 4. Navegação e conclusão
+## Expiry
 
-O Hub e a concentração usam a janela principal. Retornar ao Hub preserva o bloco ativo e a contagem. O card da sessão permite pausar, retomar, concluir ou interromper o bloco e voltar à concentração. Uma sessão ativa impede iniciar outro temporizador. Ao expirar, o bloco é concluído e a interface volta ao Hub. [ADR 0016](../adr/0016-neo-brutalism-pure-composable-hub-and-single-window.md)
-
-A suíte `session` verifica que o foco permanece congelado nas duas pausas. A fixture `session-expiry` retoma um registro perto do fim e aguarda a expiração real. O histórico deve estabilizar com 1.800 segundos de foco.
+The service records the full planned focus duration at timer expiry, plays the completion sound, and requests a notification. The completion flow refreshes the ledger and planning data and returns to the Hub. Early sealing instead records the focus already earned. In-app mute applies to synthesized audio for the current app run. [Sessions](sessions.md) · [Audio service](../../src/infra/web-audio-service.ts) · [Timer unit tests](../../src/domain/timer-engine.test.ts) · [Bombadil session fixtures](../../bombadil/README.md)

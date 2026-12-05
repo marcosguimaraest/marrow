@@ -1,97 +1,25 @@
-# Especificação: Domínio de Sessões & Persistência SQLite
+# Focus sessions and persistence
 
-## 1. Conceito do Domínio
-Uma **Sessão** representa um bloco deliberado de atenção consciente.
-O objetivo central do Marrow é mapear todo o tempo desperto do usuário, contrastando tempo útil rastreado contra tempo não rastreado (*untracked*).
+A session records a deliberate block of focus, its planned duration, the focus and pause time recorded, and its category and optional goal. [Session domain](../../src/domain/session.ts) · [Session service](../../src/services/session-service.ts)
 
-## 2. Entidade de Domínio: `Session`
+## Lifecycle
 
-```typescript
-export type LifeTerritory = 'TRABALHO_PROFUNDO' | 'ESTUDO_LEITURA' | 'CRIACAO_BRUTA' | 'OFFLINE_TOTAL';
+- Start writes a running record before starting the timer. Live focus and pause counters are maintained by the service. Sealing the block writes a completed record with the focus actually earned, even during a pause. Interrupting saves that focus and any interruption note.
+- **HISTÓRICO** can recover an interrupted session when it belongs to the current local day and the Hub has no active session. Recovery reuses the same record and adds new focus to the previously accumulated time. The remaining countdown has a ten-second minimum.
+- On expiry the service writes the session as completed with focus equal to the planned duration, plays the completion sound, and requests a notification through the platform adapter. The shared end flow refreshes statistics, goals, and milestones and returns to the Hub.
+- Starting or recovering from **HISTÓRICO** stays in the Hub. The clock pauses and resumes an active block there. **VOLTAR AO FOCO** opens concentration for the same session. [Timer](timer.md) · [Hub](hub.md) · [Single window](widget-pip.md) · [Store composition](../../src/stores/index.ts)
 
-export type SessionStatus = 'RUNNING' | 'PAUSED' | 'COMPLETED' | 'INTERRUPTED';
+## Local-day ledger
 
-export interface Session {
-  id: string; // UUID v4
-  mission: string; // Descrição da missão/entrega
-  territory: LifeTerritory; // Território de vida
-  plannedDurationSec: number; // Duração almejada (ex: 45 min = 2700s)
-  actualFocusSec: number; // Segundos efetivamente focados
-  pauseDurationSec: number; // Segundos gastos em pausa técnica
-  shieldEnabled: boolean; // Flag do Escudo do Ganso
-  status: SessionStatus;
-  startedAt: string; // ISO 8601 (UTC)
-  completedAt?: string; // ISO 8601 (UTC)
-  date: string; // YYYY-MM-DD no fuso local do usuário (particionamento diário alinhado às 00:00 locais)
-  notes?: string;
-  categoryId?: string; // ID da Categoria de Trabalho
-  subactivityId?: string; // ID da Sub-atividade vinculada
-  goalId?: string; // ID da Meta associada
-}
-```
+- A session's saved civil date is assigned when it starts using the system's local calendar. Daily statistics and recovery use the current local date, whose boundary is local midnight. Point-in-time stamps such as start and completion use UTC. Ordinary updates, restart, and time zone changes preserve the saved partition.
+- Daily focus sums the stored focus for the selected day. Categories with recorded focus remain in the breakdown after deactivation. Focus without a category appears as **SEM CATEGORIA**, and focus whose category cannot be retrieved appears as **OUTROS**. The category breakdown accounts for the full total.
+- Sessions count toward the linked goal by ID. The day governs daily goal calculations and cycle goals use the full linked history. The goal-ID lookup returns an empty list for empty input, deduplicates IDs, batches large SQLite queries, and returns sessions ordered by start time. The milestone aggregation can read the entire session history. [Date utilities](../../src/domain/date-utils.ts) · [Daily statistics store](../../src/stores/daily-stats-store.ts) · [Daily calculation](../../src/domain/daily-stats.ts) · [Goals](goals.md) · [Local date decision](../../.agents/notes/implemented/architecture/2026-10-21-local-session-day-partitions.md)
 
-## 3. Schema Relacional SQLite
+## Storage and compatibility
 
-```sql
-CREATE TABLE IF NOT EXISTS sessions (
-  id TEXT PRIMARY KEY,
-  mission TEXT NOT NULL,
-  territory TEXT NOT NULL,
-  planned_duration_sec INTEGER NOT NULL,
-  actual_focus_sec INTEGER NOT NULL DEFAULT 0,
-  pause_duration_sec INTEGER NOT NULL DEFAULT 0,
-  shield_enabled INTEGER NOT NULL DEFAULT 1,
-  status TEXT NOT NULL, -- 'RUNNING', 'PAUSED', 'COMPLETED', 'INTERRUPTED'
-  started_at TEXT NOT NULL,
-  completed_at TEXT,
-  date TEXT NOT NULL,
-  notes TEXT,
-  category_id TEXT,
-  subactivity_id TEXT,
-  goal_id TEXT
-);
+- Windows uses `sqlite:marrow.db` through the Tauri SQL plugin. The `main` capability must explicitly grant `sql:allow-execute` for writes and schema changes. [Native SQL decision](../../.agents/notes/implemented/architecture/2026-10-20-tauri-sql-write-capability.md) The browser session repository uses origin-local `localStorage` when available and keeps an in-memory cache. Browser writes reload and merge by session ID to preserve unrelated records across repository instances. Updating an existing record preserves its saved partition in both environments.
+- A one-time repair applies to legacy records whose saved date matches the UTC day of their start timestamp and differs from the local day at migration time. Goal-linked records are exempt because goal linking was introduced with local partitions. SQLite records the repair in its migration table. The browser runs the same repair on first normal access and records the marker before saving new sessions.
+- The migration uses the time zone present when it runs. For an ambiguous legacy record without a goal, a time zone change before the first migration can affect its repaired date. The repair only changes the date field and leaves focus and status intact.
+- SQLite backfills missing categories from historical territory values. The legacy sub-activity field remains readable for compatibility with older records. New Hub blocks use categories and optional goals or their milestones for planning. [Session repository](../../src/infra/sqlite-session-repository.ts) · [SQLite definitions](../../src/infra/sqlite-schema.ts) · [Sub-activity removal decision](../../.agents/notes/implemented/feature/2026-10-22-milestone-lifecycle-and-sub-activity-removal.md)
 
-CREATE INDEX IF NOT EXISTS idx_sessions_date ON sessions (date);
-CREATE INDEX IF NOT EXISTS idx_sessions_status ON sessions (status);
-CREATE INDEX IF NOT EXISTS idx_sessions_territory ON sessions (territory);
-CREATE INDEX IF NOT EXISTS idx_sessions_category_id ON sessions (category_id);
-CREATE INDEX IF NOT EXISTS idx_sessions_goal_id ON sessions (goal_id);
-```
-
-## 4. Regras de Negócio e Casos de Uso
-1. **Selagem de Stamps a Qualquer Momento:**
-   - O usuário pode selar o bloco (`COMPLETED`) a qualquer momento, gravando no SQLite o tempo real cumprido (`actualFocusSec`).
-2. **Retomar Sessão Interrompida do Mesmo Dia:**
-   - Se uma sessão foi interrompida (`INTERRUPTED`), ela é listada nos *Stamps do Dia*.
-   - O usuário pode reabrir e retomar a contagem dessa sessão enquanto ela pertencer ao dia atual (`date == hoje`).
-3. **Cálculo Diário & Distribuição por Categoria:**
-   - `totalTrackedToday = sum(actualFocusSec)` para a data corrente.
-   - O tempo de foco é distribuído dinamicamente entre as Categorias de Trabalho ativas hoje (`categoryRepository.findAll()`).
-   - Se uma categoria foi desativada hoje mas possui sessões cumpridas no dia (`focusSec > 0`), ela é mantida no ledger diário (`categoryBreakdown`) para assegurar que a soma dos tempos por categoria equivalha exatamente ao total de foco registrado.
-   - Sessões sem categoria explícita são agrupadas sob o identificador `SEM CATEGORIA`.
-4. **Alimentação de Metas:**
-   - Quando uma sessão é iniciada vinculada a um `goal_id`, os segundos focados entram no acumulado histórico da meta. Metas `CYCLE` avaliam todas as sessões ligadas ao `goal_id` em qualquer dia; `FIXED_DAILY` e `DAILY` avaliam o dia consultado ou a data atribuída, sem apagar o histórico.
-5. **Fuso Horário e Particionamento por Data Local:**
-   - A data do dia corrente (`date`) utiliza estritamente o calendário do fuso horário local do sistema (`getLocalDateString`), virando o dia apenas às 00:00 locais.
-   - A partição salva é a fonte de verdade: reiniciar o aplicativo ou mudar o fuso da máquina **não** recalcula a data de uma sessão já gravada. Assim, o esforço de uma meta `DAILY`/`FIXED_DAILY` na data atribuída continua válido após viagem/reabertura.
-   - A conciliação (`reconcileDates`) é uma migração única, marcada em `marrow_migrations` (SQLite) ou em chave própria do `localStorage` (fallback). Só são corrigidos, uma vez, registros que ainda carregam a assinatura do bug antigo: `date` igual ao dia UTC de `started_at` e diferente do dia civil local. Depois do marcador, nenhuma data é reescrita.
-   - Sessões com `goal_id` são imunes à conciliação: o vínculo com metas foi introduzido junto com as partições locais (`dcaf93c`), então a data de uma sessão vinculada nunca é assinatura do bug UTC e não deve ser reatribuída na primeira execução após uma viagem.
-   - No fallback de navegador (sem SQLite) a mesma migração é disparada sob demanda, uma única vez, na primeira leitura ou escrita normal (`find*`, `save`, `update`), sem depender de uma chamada explícita a `reconcileDates` e sem reentrância. O marcador é gravado antes da primeira sessão nova, então uma sessão sem `goal_id` criada no fuso local nunca é redatada numa reabertura após viagem.
-   - Toda escrita do fallback carrega o armazenamento mais recente e mescla por `id` antes de persistir: uma instância recém-criada não apaga sessões existentes e instâncias intercaladas preservam registros não relacionados (duplicatas do mesmo `id` são deduplicadas). O `update` preserva a `date` já gravada/reconciliada — como o `UPDATE` nativo — e aplica as demais mudanças recebidas (foco, notas, status).
-   - Limite intencional: o fuso original de um registro legado arbitrário não é recuperável. A migração usa o fuso da máquina no momento em que roda; se o usuário já trocou de fuso antes da primeira execução desta versão, um registro ambíguo (cuja data antiga coincidia com o dia UTC) e sem `goal_id` pode ser atribuído ao fuso atual. `actual_focus_sec`, status e demais campos são sempre preservados.
-6. **Conclusão de Bloco & Retorno ao Hub Inicial:**
-   - Ao esgotar o tempo planejado (`plannedDurationSec`), a sessão é automaticamente persistida como `COMPLETED` com `actualFocusSec = plannedDurationSec`.
-   - O aplicativo toca o feedback sonoro de conclusão, emite notificação nativa Windows Toast, recalcula as estatísticas diárias e metas, e transita a janela automaticamente de volta ao Hub Inicial (`HUB`).
-   - Durante a pausa técnica, o usuário conta com ação direta para selar o bloco e retornar ao Hub sem necessidade de retomar o foco.
-7. **Recuperação por Meta (`findByGoalIds`):**
-   - Disponibiliza as sessões ligadas a um conjunto de metas usando o índice `sessions.goal_id`, ordenadas cronologicamente (`ORDER BY started_at ASC`), com IDs duplicados removidos e lotes limitados para listas grandes. Lista vazia retorna `[]`.
-   - Permite calcular o histórico multi-dia de metas `CYCLE` visíveis sem carregar todas as sessões do banco e sem contar as sessões do dia duas vezes.
-   - `findAll` continua disponível para recuperação global ordenada, usada por agregações de longo prazo.
-8. **Controle em Janela Única:**
-   - `sessionStore` chama diretamente `SessionService`; não existe bridge nem store de widget.
-   - Iniciar/retomar abre a concentração em `main`. Voltar ao Hub preserva a sessão e seus controles.
-   - Havendo sessão ativa, iniciar apenas retorna à concentração. Atalhos respeitam carregamento, diálogos e campos de edição.
-
-## Verificação no navegador
-
-A suíte `session` acompanha a identidade e o foco acumulado ao alternar entre Hub e concentração, pausar e retomar. Confere o registro salvo após conclusão antecipada, expiração e interrupção e verifica a retomada do mesmo registro interrompido no dia. [Comandos e fixtures](../../bombadil/README.md)
+Bombadil exercises session identity, time, pause, recovery, and completion through the browser fallback. [Bombadil session fixtures](../../bombadil/README.md)
