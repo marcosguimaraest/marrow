@@ -8,6 +8,10 @@ Marrow is a personal focus timer and time ledger for Windows. Plan focus blocks 
 - Organize focus with work categories, recurring or one-day goals, and multi-day cycle goals. Use goals on their own or link them to milestones. Choosing a goal as the focus target sets the category and block length. [Goals](docs/specs/goals.md) · [Milestones](docs/specs/milestones.md) · [Categories](docs/specs/categories.md)
 - Review focus by category and recover an interrupted block from **HISTÓRICO** on the same local day. Marrow saves focus records to SQLite on the desktop and requests a Windows notification when a timer expires. The interface requests fonts and icons from Fontshare and Google Fonts. [Sessions and local storage](docs/specs/sessions.md) · [Architecture](docs/architecture.md)
 
+## Install on Windows
+
+When a release is published, open it on GitHub and download the Windows x64 NSIS installer (`.exe`) under **Assets**. Run the installer and launch Marrow. The installer is unsigned. [Marrow releases](https://github.com/marcosguimaraest/marrow/releases)
+
 ## Setup
 
 ### Prerequisites
@@ -25,6 +29,26 @@ pnpm tauri dev
 ```
 
 Run `pnpm dev` for the browser version. Its session storage and platform integrations differ from the desktop app. Build the frontend with `pnpm build` or the Windows app with `pnpm tauri build`. [Runtime environments](docs/architecture.md#runtime-environments)
+
+## Contributor verification and delivery
+
+GitHub Actions runs scoped and full checks on pull requests to `main` and full checks on pushes to `main`. Find job output in the **CI** workflow run. [GitHub Actions checks](docs/testing.md#github-actions)
+
+### Build an installer
+
+Once the **Release** workflow is on the default branch, use **Actions** → **Release** → **Run workflow** and select the branch to build. Open the successful run and download the Windows x64 NSIS installer from **Artifacts**. Manual runs end with the artifact. [Release workflow](.github/workflows/release.yml) · [Manual workflow runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) · [Download artifacts](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
+
+To build the same installer locally on Windows, install dependencies with `pnpm install --frozen-lockfile` and run the packaging command.
+
+```sh
+pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis --no-sign -- -- --locked
+```
+
+### Prepare a release
+
+For an owner-authorized release, push a new `vMAJOR.MINOR.PATCH` tag on a commit in `main` history that contains both workflows. Use numeric version components without leading zeroes. The version must match `package.json`, `src-tauri/tauri.conf.json`, and the Marrow package in `src-tauri/Cargo.toml`. The Release workflow validates the tag and runs the full checks on the tagged commit before packaging. After a successful build, it creates a draft GitHub Release with the installer attached if the tag has no release yet. [CI workflow](.github/workflows/ci.yml) · [Release workflow](.github/workflows/release.yml)
+
+The owner downloads the installer attached to the draft and checks that Marrow installs, launches, and uninstalls on Windows x64. Record the smoke result before publishing the draft. [Windows smoke](docs/testing.md#windows-smoke)
 
 ## Contributor references
 
