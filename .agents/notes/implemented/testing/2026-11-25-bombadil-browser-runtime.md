@@ -8,7 +8,7 @@ Bombadil on WSL could reach the Windows Vite server but could not instrument its
 
 ## Decision
 
-Build the Vite app in Bombadil mode and serve it on the WSL loopback with an isolated port and temporary output per run. The runner cleans up its own descendant processes. Use the pinned matching browser version for Headless Shell in session runs and full Chrome in Hub and planning runs. Seed the local browser repositories before mounting; drive transitions through UI controls and read a snapshot for properties. Require the intended transitions and keep the trace. [Bombadil execution guide](../../../../bombadil/README.md) · [Test selection](../../../../docs/testing.md#bombadil)
+Build the Vite app in Bombadil mode and serve it on the WSL loopback with an isolated port and temporary output per run. The runner cleans up its own descendant processes. Use the pinned matching browser version for Headless Shell in session runs and full Chrome in Hub and planning runs. Seed the local browser repositories before mounting; drive transitions through UI controls and read a snapshot for properties. Require the intended transitions and keep the trace. [Bombadil execution guide](../../../../packages/bombadil/README.md) · [Test selection](../../../../docs/testing.md#bombadil)
 
 ## Alternatives considered
 

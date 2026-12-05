@@ -30,14 +30,14 @@ Permitir que o usuário configure o tempo diário de foco ("orçamento diário d
 | `src/domain/daily-budget.ts` | **[NOVO]** Tipos e interface de domínio `DailyBudget` (`date`, `targetDurationSec`, `mode`, timestamps). |
 | `src/domain/daily-budget-repository.ts` | **[NOVO]** Interface `IDailyBudgetRepository` (`findByDate`, `save`, `delete`). |
 | `src/domain/daily-stats.ts` | **[MODIFICAR]** Atualização de `calculateDailyStats` para suportar `hasBudget`, `budgetSec`, `formattedBudget` e modo sem teto/livre. |
-| `src/domain/daily-stats.test.ts` | **[MODIFICAR]** Novos testes unitários para cálculo com meta vs modo livre/sem meta. |
+| `tests/domain/daily-stats.test.ts` | **[MODIFICAR]** Novos testes unitários para cálculo com meta vs modo livre/sem meta. |
 | `src/infra/sqlite-schema.ts` | **[MODIFICAR]** Tabela `daily_budgets` (`date TEXT PRIMARY KEY`, `target_duration_sec`, `mode`, timestamps). |
 | `src/infra/in-memory-daily-budget-repository.ts` | **[NOVO]** Implementação em memória para testes unitários rápidos. |
-| `src/infra/in-memory-daily-budget-repository.test.ts` | **[NOVO]** Testes de repositório em memória. |
+| `tests/infra/in-memory-daily-budget-repository.test.ts` | **[NOVO]** Testes de repositório em memória. |
 | `src/infra/sqlite-daily-budget-repository.ts` | **[NOVO]** Implementação com SQLite via Tauri SQL. |
-| `src/infra/sqlite-daily-budget-repository.test.ts` | **[NOVO]** Testes de repositório SQLite mockado. |
+| `tests/infra/sqlite-daily-budget-repository.test.ts` | **[NOVO]** Testes de repositório SQLite mockado. |
 | `src/stores/daily-stats-store.ts` | **[MODIFICAR]** Injetar `dailyBudgetRepository`, expor métodos `setBudget(sec)`, `setFreeMode()`, `clearBudget()`. |
-| `src/stores/daily-stats-store.test.ts` | **[MODIFICAR]** Testes da store com orçamentos por data e transição de modos. |
+| `tests/stores/daily-stats-store.test.ts` | **[MODIFICAR]** Testes da store com orçamentos por data e transição de modos. |
 | `src/stores/index.ts` | **[MODIFICAR]** Instanciar e integrar `SqliteDailyBudgetRepository` no `dailyStatsStore`. |
 | `src/components/ExpandedHubView.svelte` | **[MODIFICAR]** Implementar o design Inline Card Flip no Painel 3 (Tempo Restante). |
 
@@ -95,7 +95,7 @@ export interface DailyStats {
 - [ ] **Etapa 1: Domínio DailyBudget e Cálculo de Stats**
   - Criar `src/domain/daily-budget.ts` e `src/domain/daily-budget-repository.ts`.
   - Atualizar `calculateDailyStats` em `src/domain/daily-stats.ts` para suportar orçamentos nulos ou explicitamente modo livre.
-  - Escrever testes em `src/domain/daily-stats.test.ts` cobrindo dias com meta definida e dias em modo livre.
+  - Escrever testes em `tests/domain/daily-stats.test.ts` cobrindo dias com meta definida e dias em modo livre.
   - Validar com `pnpm test`.
 
 - [ ] **Etapa 2: Repositórios de Infraestrutura (In-Memory & SQLite)**
@@ -108,7 +108,7 @@ export interface DailyStats {
   - Atualizar `src/stores/daily-stats-store.ts` para aceitar `IDailyBudgetRepository`.
   - Adicionar métodos de ação: `setBudget(sec: number)`, `setFreeMode()`, `clearBudget()`.
   - Integrar em `src/stores/index.ts`.
-  - Escrever testes de store em `src/stores/daily-stats-store.test.ts`.
+  - Escrever testes de store em `tests/stores/daily-stats-store.test.ts`.
   - Validar com `pnpm test`.
 
 - [ ] **Etapa 4: Interface do Usuário (Inline Card Flip no ExpandedHubView)**

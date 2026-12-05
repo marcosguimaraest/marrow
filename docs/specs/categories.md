@@ -13,4 +13,4 @@ Categories organize focus time into named areas. The Hub lets users choose a cat
 
 The editor starts with the current name and icon when editing. The name step leads to a choice of fifteen icons. Moving between steps and selecting an icon preserve the draft. **Salvar Categoria** or **Salvar Alterações** commits from the icon step. [Category editor](../../src/components/modals/NewCategoryModal.svelte)
 
-The category domain owns defaults and normalization. The SQLite repository owns persistence and the browser's in-memory fallback. Bombadil's planning fixtures cover editing and deactivation. [Category domain](../../src/domain/category.ts) · [Category repository](../../src/infra/sqlite-category-repository.ts) · [Bombadil planning fixtures](../../bombadil/README.md)
+The category domain owns defaults and normalization. The SQLite repository owns persistence and the browser's in-memory fallback. Bombadil's planning fixtures cover editing and deactivation. [Category domain](../../src/domain/category.ts) · [Category repository](../../src/infra/sqlite-category-repository.ts) · [Bombadil planning fixtures](../../packages/bombadil/README.md#fixtures)

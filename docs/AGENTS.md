@@ -12,6 +12,7 @@ Follow the [repository workflow](../AGENTS.md) for approval, review, and verific
 | [Domain specs](architecture.md#domain-contracts) | The guarantees, invariants, lifecycle rules, and compatibility behavior for each domain. |
 | [DESIGN.md](../DESIGN.md) | The design system, including tokens and rules for visual decisions. |
 | [Testing guide](testing.md) | Suite ownership, focused commands, and the evidence each environment can provide. |
+| [Package index](../packages/README.md) | Repository-owned packages and links to their operating guides. |
 | [Agent Notes](../.agents/notes/README.md) | Consequential proposals and the durable rationale, alternatives, and consequences of decisions. |
 
 Keep types, SQL definitions, test implementation, and fixtures in code. Link to the owning source and describe the guarantee in the spec. Verify current claims against the implementation and active decisions. Keep unshipped behavior in a proposal or the product roadmap. Record evidence gaps where they affect an existing guarantee or procedure.

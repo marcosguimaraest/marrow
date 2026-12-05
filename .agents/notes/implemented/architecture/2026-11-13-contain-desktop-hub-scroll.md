@@ -18,4 +18,4 @@ Page scroll moves the primary controls. A scrollable list inside an unconstraine
 
 ## Consequences
 
-Use Chromium for usable geometry, actual hit testing and keyboard access in dense states at the agreed fullscreen and shorter desktop heights. DOM existence, a bounding box, and jsdom do not establish reachability through clipped ancestors. [Browser cases](../../../../e2e/hub-layout.spec.ts) · [Browser testing guide](../../../../docs/testing.md#playwright)
+Use Chromium for usable geometry, actual hit testing and keyboard access in dense states at the agreed fullscreen and shorter desktop heights. DOM existence, a bounding box, and jsdom do not establish reachability through clipped ancestors. [Browser cases](../../../../tests/e2e/hub-layout.spec.ts) · [Browser testing guide](../../../../docs/testing.md#playwright)

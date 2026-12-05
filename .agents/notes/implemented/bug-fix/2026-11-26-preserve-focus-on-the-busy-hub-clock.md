@@ -16,4 +16,4 @@ Using native `disabled` for both states blocks repeated clicks but can lose focu
 
 ## Consequences
 
-Enter can start, focus stays on the clock while persistence is pending, and the next Space can pause the same block when the busy state clears. Verify the pending interval by gating persistence in Chromium. [Browser regression](../../../../e2e/hub-layout.spec.ts)
+Enter can start, focus stays on the clock while persistence is pending, and the next Space can pause the same block when the busy state clears. Verify the pending interval by gating persistence in Chromium. [Browser regression](../../../../tests/e2e/hub-layout.spec.ts)

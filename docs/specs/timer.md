@@ -10,4 +10,4 @@
 
 ## Expiry
 
-The service records the full planned focus duration at timer expiry, plays the completion sound, and requests a notification. The completion flow refreshes the ledger and planning data and returns to the Hub. Early sealing instead records the focus already earned. In-app mute applies to synthesized audio for the current app run. [Sessions](sessions.md) · [Audio service](../../src/infra/web-audio-service.ts) · [Timer unit tests](../../src/domain/timer-engine.test.ts) · [Bombadil session fixtures](../../bombadil/README.md)
+The service records the full planned focus duration at timer expiry, plays the completion sound, and requests a notification. The completion flow refreshes the ledger and planning data and returns to the Hub. Early sealing instead records the focus already earned. In-app mute applies to synthesized audio for the current app run. [Sessions](sessions.md) · [Audio service](../../src/infra/web-audio-service.ts) · [Timer unit tests](../../tests/domain/timer-engine.test.ts) · [Bombadil session fixtures](../../packages/bombadil/README.md#fixtures)

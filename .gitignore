@@ -8,6 +8,8 @@ dist-ssr/
 dist-bombadil/
 
 # Bombadil exploratory traces and local runtime reports
+packages/bombadil/traces/
+# Older explicit trace paths remain valid and are still ignored.
 bombadil/traces/
 
 # Tauri / Rust artifacts

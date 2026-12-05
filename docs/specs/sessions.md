@@ -22,4 +22,4 @@ A session records a deliberate block of focus, its planned duration, the focus a
 - The migration uses the time zone present when it runs. For an ambiguous legacy record without a goal, a time zone change before the first migration can affect its repaired date. The repair only changes the date field and leaves focus and status intact.
 - SQLite backfills missing categories from historical territory values. The legacy sub-activity field remains readable for compatibility with older records. New Hub blocks use categories and optional goals or their milestones for planning. [Session repository](../../src/infra/sqlite-session-repository.ts) · [SQLite definitions](../../src/infra/sqlite-schema.ts) · [Sub-activity removal decision](../../.agents/notes/implemented/feature/2026-10-22-milestone-lifecycle-and-sub-activity-removal.md)
 
-Bombadil exercises session identity, time, pause, recovery, and completion through the browser fallback. [Bombadil session fixtures](../../bombadil/README.md)
+Bombadil exercises session identity, time, pause, recovery, and completion through the browser fallback. [Bombadil session fixtures](../../packages/bombadil/README.md#fixtures)
