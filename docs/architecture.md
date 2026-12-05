@@ -28,6 +28,10 @@ Application records stay on the device. The shared stylesheet requests Clash Dis
 - Repositories and native adapters live in `src/infra/`. SQLite table and trigger definitions live with repository code. Migrations add missing columns before creating dependent indexes. Failed initialization clears the cached database promise so a later call can retry. [SQLite definitions](../src/infra/sqlite-schema.ts) · [SQL permissions decision](../.agents/notes/implemented/architecture/2026-10-20-tauri-sql-write-capability.md) · [Migration order decision](../.agents/notes/implemented/bug-fix/2026-10-27-order-sqlite-migrations-before-indexes.md)
 - Root `DESIGN.md` governs Neo-Brutalism Pure. Tailwind maps its YAML frontmatter to utilities and CSS variables. PostCSS declares the design file as a dependency and rereads it on rebuild. CSS-only variables also contribute to the Tailwind configuration hash. [Design system](../DESIGN.md) · [Tailwind config](../tailwind.config.js) · [PostCSS config](../postcss.config.js) · [Hub and single-window decision](../.agents/notes/implemented/architecture/2026-11-12-composable-hub-and-single-window.md)
 
+## Repository layout
+
+Application code lives in `src/` and the native shell lives in `src-tauri/`. The testing guide maps the suites and tools under `tests/`. The package index lists repository-owned tools under `packages/`. [Suite layout](testing.md#suite-layout) · [Package index](../packages/README.md)
+
 ## Domain contracts
 
 Read the specs for the behavior you are changing. Types, SQL, test expectations, and fixtures live in code.

@@ -8,11 +8,11 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "check:changed": "node scripts/check-changed.mjs",
+    "check:changed": "node tests/tools/check-changed.mjs",
     "test": "vitest run",
-    "test:e2e": "playwright test",
-    "test:bombadil": "node bombadil/run.mjs --spec smoke --fixture interrupted-session",
-    "test:bombadil:violation": "node bombadil/run.mjs --spec intentional-violation --fixture interrupted-session --expect-violation"
+    "test:e2e": "playwright test --config tests/e2e/playwright.config.ts",
+    "test:bombadil": "node packages/bombadil/run.mjs --spec smoke --fixture interrupted-session",
+    "test:bombadil:violation": "node packages/bombadil/run.mjs --spec intentional-violation --fixture interrupted-session --expect-violation"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.0",

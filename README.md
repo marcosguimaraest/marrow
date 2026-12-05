@@ -12,7 +12,7 @@ Marrow is a personal focus timer and time ledger for Windows. Plan focus blocks 
 
 ### Prerequisites
 
-- Node.js 22.22.2 or later in 22.x, 24.15.0 or later in 24.x, or 26.0.0 and later, plus pnpm. The ranges come from the locked jsdom version. The SQLite regression tests use Node's built-in `node:sqlite` API. [Dependency lockfile](pnpm-lock.yaml) · [SQLite atomicity tests](src/infra/goal-completion-atomicity.test.ts)
+- Node.js 22.22.2 or later in 22.x, 24.15.0 or later in 24.x, or 26.0.0 and later, plus pnpm. The ranges come from the locked jsdom version. The SQLite regression tests use Node's built-in `node:sqlite` API. [Dependency lockfile](pnpm-lock.yaml) · [SQLite atomicity tests](tests/infra/goal-completion-atomicity.test.ts)
 - For the Windows desktop app, install Rust and Cargo with the MSVC toolchain, Microsoft C++ Build Tools, and Microsoft Edge WebView2. [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/#windows)
 
 ### Run locally
@@ -30,6 +30,7 @@ Run `pnpm dev` for the browser version. Its session storage and platform integra
 
 - [Product direction](PRODUCT.md)
 - [Runtime map and domain specs](docs/architecture.md)
+- [Repository packages](packages/README.md)
 - [Design system](DESIGN.md)
 - [Agent Notes](.agents/notes/README.md)
 - [Repository workflow](AGENTS.md)

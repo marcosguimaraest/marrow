@@ -16,4 +16,4 @@ Fixed territories were simple but could not adapt to the user's work. Inferring 
 
 ## Consequences
 
-Legacy territory remains readable, and users can add categories without changing the domain enum for historical records. Repositories and in-memory test adapters preserve explicit attribution. The former Analog Brutalism visual foundation is historical. [Original design reference](../../../../marrow_design/stitch_design_system_foundation/analog_brutalism/DESIGN.md) · [Current design](../../../../DESIGN.md)
+Legacy territory remains readable, and users can add categories without changing the domain enum for historical records. Repositories and in-memory test adapters preserve explicit attribution. The former Analog Brutalism visual foundation is historical. [Original design reference](https://github.com/marcosguimaraest/marrow/blob/5b57f84d2374dbe9762f877664b0e6c399190893/marrow_design/stitch_design_system_foundation/analog_brutalism/DESIGN.md) · [Current design](../../../../DESIGN.md)

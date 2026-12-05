@@ -16,4 +16,4 @@ Separate writes permit interleavings and compensating updates can themselves fai
 
 ## Consequences
 
-Competing transitions are serialized through the parent statement. Exercise the production SQL with two connections to one temporary file, force a child write to fail in SQLite, and inspect both tables through the second connection. Preserve the race coverage for a metadata-only save and competing status changes. [Atomicity tests](../../../../src/infra/goal-completion-atomicity.test.ts) · [SQLite testing](../../../../docs/testing.md#real-sqlite)
+Competing transitions are serialized through the parent statement. Exercise the production SQL with two connections to one temporary file, force a child write to fail in SQLite, and inspect both tables through the second connection. Preserve the race coverage for a metadata-only save and competing status changes. [Atomicity tests](../../../../tests/infra/goal-completion-atomicity.test.ts) · [SQLite testing](../../../../docs/testing.md#real-sqlite)
