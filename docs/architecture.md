@@ -1,93 +1,45 @@
-# Arquitetura do Sistema - Marrow
+# Marrow architecture
 
-## 1. Visão Geral e Filosofia
-O **Marrow** é um utilitário desktop pessoal para rastreamento de tempo consciente ao longo de todo o dia desperto, ajudando a contrapor tempo deliberado em territórios essenciais de vida contra o tempo não rastreado (*untracked* / *doomscrolling*).
-Princípio: *"Sua atenção é o osso. Não entregue aos algoritmos."*
+Marrow runs a Vite, Svelte 5, and TypeScript interface inside a Tauri 2 shell on Windows. One native window named `main` hosts the Hub and the concentration view.
 
-## 2. Stack Tecnológica
-- **Shell Desktop:** Tauri 2 (Rust)
-- **Frontend Core:** Vite + Svelte (TypeScript)
-- **Banco de Dados Local:** SQLite estruturado via Tauri SQL plugin (`tauri-plugin-sql`)
-- **Notificações:** `@tauri-apps/plugin-notification` (Toasts nativos do Windows)
-- **Áudio:** Web Audio API (sintetizador nativo para chimes e HONK!)
-- **Testes:** Vitest (TDD rigoroso para domínio, repositórios e serviços)
-- **Design System:** Neo-Brutalism Pure; tokens em `DESIGN.md`, Clash Display para títulos/rótulos/métricas e Plus Jakarta Sans para texto.
+## Startup and focus flow
 
-## 3. Arquitetura em Camadas e Princípios SOLID
+1. The Rust entry point launches the Tauri shell. Its configuration declares `main` and preloads `sqlite:marrow.db`. The shell registers the SQL, notification, and single-instance plugins and sets up the tray. Left-clicking the tray icon, choosing **Abrir Marrow**, or launching a second instance restores and focuses `main`. [Rust entry point](../src-tauri/src/main.rs) · [Tauri configuration](../src-tauri/tauri.conf.json) · [Tauri shell](../src-tauri/src/lib.rs) · [Window contract](specs/widget-pip.md)
+2. The frontend entry point mounts `App.svelte`. The app renders the Hub or the concentration view according to `windowStore`. The store composition root builds one session service with repositories, audio, notification, and window adapters that outlive either view. [Frontend entry point](../src/main.ts) · [App](../src/App.svelte) · [Store composition](../src/stores/index.ts)
+3. The Hub starts a block from its main action or clock. The session store delegates to `SessionService`, which saves the initial record before starting `TimerEngine`. The service publishes live timer state through the store. Starting, pausing or resuming via the Hub clock, and recovering an interrupted block from **HISTÓRICO** all stay in the Hub. **VOLTAR AO FOCO** opens concentration for the same block. [Hub entry point](../src/components/ExpandedHubView.svelte) · [Session store](../src/stores/session-store.ts) · [Session service](../src/services/session-service.ts) · [Timer engine](../src/domain/timer-engine.ts)
+4. When the timer expires, the service persists completion, plays the completion sound, and requests a notification. Its completion callback refreshes daily statistics, goals, and milestones and returns the app to the Hub. Sealing or interrupting a block early uses the session store's end callback for the same refresh and navigation. [Session repository](../src/infra/sqlite-session-repository.ts) · [Notification adapter](../src/infra/tauri-notification-adapter.ts) · [Store composition](../src/stores/index.ts)
 
-```mermaid
-graph TD
-    subgraph UI ["Camada de Apresentação (Svelte Components)"]
-        ExpandedHubView["Janela Expandida: Hub de Início"]
-        ActiveSessionView["Janela Expandida: Sessão Ativa"]
-        HubComponents["Componentes puros: periféricos, relógio, drawer e cards"]
-        Stores["Svelte Reactive Stores (Facade)"]
-    end
+## Runtime environments
 
-    subgraph Domain ["Camada de Domínio & Aplicação (TypeScript Puro)"]
-        TimerEngine["TimerEngine (SRP: Contagem e Ticks)"]
-        SessionService["SessionService (Ciclo de Vida de Sessões)"]
-        DailyStatsService["DailyStatsService (Mapeamento de Tempo Diário)"]
-        AudioService["AudioService (Web Audio API)"]
-    end
+| Boundary | Windows desktop | Browser development |
+| --- | --- | --- |
+| Records | Repositories use local SQLite through the Tauri SQL plugin. | The session repository uses `localStorage` with an in-memory fallback. Categories, goals, and milestones use in-memory state. |
+| Notifications | The adapter uses the native Tauri notification plugin when permission is granted. | The adapter can use the browser Notification API when available and permitted. |
+| Window controls | The window adapter restores or minimizes `main`. Rust handles tray and single-instance events. | View changes still work and native window commands are skipped. |
 
-    subgraph Infrastructure ["Camada de Infraestrutura / Abstrações (DIP)"]
-        ISessionRepo["ISessionRepository (Interface)"]
-        SqliteSessionRepo["SqliteSessionRepository (SQLite)"]
-        InMemorySessionRepo["InMemorySessionRepository (Testes)"]
-        INotificationService["INotificationService (Interface)"]
-        TauriNotificationAdapter["TauriNotificationAdapter (Windows Toast)"]
-        IWindowManager["IWindowManager (Interface)"]
-        TauriWindowManager["TauriWindowManager (Restaurar / Minimizar main)"]
-    end
+[Record repositories](../src/infra/) · [Native permissions](../src-tauri/capabilities/default.json) · [Window adapter](../src/infra/tauri-window-adapter.ts)
 
-    ExpandedHubView --> Stores
-    ActiveSessionView --> Stores
-    ExpandedHubView --> HubComponents
-    Stores --> TimerEngine
-    Stores --> SessionService
-    Stores --> DailyStatsService
-    Stores --> AudioService
-    Stores --> IWindowManager
-    SessionService --> ISessionRepo
-    SessionService --> INotificationService
-    ISessionRepo <|.. SqliteSessionRepo
-    ISessionRepo <|.. InMemorySessionRepo
-    INotificationService <|.. TauriNotificationAdapter
-    IWindowManager <|.. TauriWindowManager
-```
+Application records stay on the device. The shared stylesheet requests Clash Display from Fontshare and Plus Jakarta Sans, JetBrains Mono, and Material Symbols Outlined from Google Fonts. [App stylesheet](../src/app.css)
 
-### Princípios SOLID Aplicados:
-1. **Single Responsibility (SRP):**
-   - `TimerEngine`: Responsável estritamente pelo relógio e temporização.
-   - `SessionService`: Gerencia transições de estado das sessões (iniciar, pausar, selar stamp, interromper).
-   - `DailyStatsService`: Agrega blocos e calcula tempo consciente acumulado vs tempo não rastreado do dia.
-   - `AudioService`: Responsável apenas pela síntese e reprodução sonora.
-2. **Open/Closed (OCP):**
-   - Novos territórios de vida, metas ou fontes de som podem ser estendidos sem modificar a lógica existente.
-3. **Liskov Substitution (LSP):**
-   - `InMemorySessionRepository` pode substituir perfeitamente `SqliteSessionRepository` em qualquer suite de teste.
-4. **Interface Segregation (ISP):**
-   - Interfaces enxutas e focadas: `ITimer`, `ISessionRepository`, `INotificationService`, `IWindowManager`.
-5. **Dependency Inversion (DIP):**
-   - O núcleo do sistema depende exclusivamente de abstrações (interfaces), nunca de implementações concretas do Tauri ou do navegador.
+## Code boundaries
 
-## 4. Janela Única e Comportamento de Foco
+- `ExpandedHubView` connects stores, services, actions, modals, and keyboard shortcuts. Hub components receive state and callbacks through props. The presentation components can render without initializing global stores or native adapters. [Hub components](../src/components/hub/) · [Hub contract](specs/hub.md)
+- Domain functions and the timer engine live in `src/domain/`. `SessionService` owns the session lifecycle through repository, audio, and notification interfaces. Web Audio synthesizes cues without bundled audio assets. The stores project service state for the UI and coordinate refreshes. [Domain](../src/domain/) · [Session service](../src/services/session-service.ts) · [Stores](../src/stores/)
+- Repositories and native adapters live in `src/infra/`. SQLite table and trigger definitions live with repository code. Migrations add missing columns before creating dependent indexes. Failed initialization clears the cached database promise so a later call can retry. [SQLite definitions](../src/infra/sqlite-schema.ts) · [SQL permissions decision](../.agents/notes/implemented/architecture/2026-10-20-tauri-sql-write-capability.md) · [Migration order decision](../.agents/notes/implemented/bug-fix/2026-10-27-order-sqlite-migrations-before-indexes.md)
+- Root `DESIGN.md` governs Neo-Brutalism Pure. Tailwind maps its YAML frontmatter to utilities and CSS variables. PostCSS declares the design file as a dependency and rereads it on rebuild. CSS-only variables also contribute to the Tailwind configuration hash. [Design system](../DESIGN.md) · [Tailwind config](../tailwind.config.js) · [PostCSS config](../postcss.config.js) · [Hub and single-window decision](../.agents/notes/implemented/architecture/2026-11-12-composable-hub-and-single-window.md)
 
-- Existe somente `main`. `windowStore` alterna entre `HUB` e `ACTIVE_SESSION`.
-- Iniciar/retomar leva à concentração na janela principal. Voltar ao Hub preserva a sessão, com controles de pausa, retomada, conclusão e interrupção.
-- Perder foco não exibe outra janela. Minimizar mantém o motor de sessão e as notificações funcionando.
-- Bandeja e instância única desminimizam, mostram e focam `main`; o menu oferece abrir o aplicativo e sair.
-- Não existem PiP, fixação/pílula, coordenadas de widget ou bridge entre webviews. Ver [ADR 0016](adr/0016-neo-brutalism-pure-composable-hub-and-single-window.md).
+## Domain contracts
 
-## 5. Composição do Hub e Tokens
+Read the specs for the behavior you are changing. Types, SQL, test expectations, and fixtures live in code.
 
-- `ExpandedHubView` conecta stores/serviços, modais, atalhos, contexto e estados de carregamento/erro.
-- Um modal sobre o painel de Ajustes suspende a captura de teclado do painel e o torna inerte; a ação pura `modalFocus` controla foco inicial, Tab/Shift+Tab, Escape e retorno ao acionador.
-- `src/components/hub/` contém apresentação pura: props/callbacks, sem imports de stores, serviços ou Tauri.
-- `SplitPlaneLayout` centraliza o relógio ou abre o drawer em duas colunas no desktop e empilhado no mobile. O drawer fechado fica inerte/oculto da árvore acessível; movimento reduzido é respeitado.
-- No Hub desktop, `ExpandedHubView` mantém TopBar e BottomBar no fluxo normal e restringe `SplitPlaneLayout` à altura restante; o documento não rola nos viewports verificados de 1336×768, 1366×768, 1366×697 e 1920×1080. O drawer limita a rolagem à lista, com uma região separada para metas vinculadas dentro de milestones expandidos; a coluna central rola independentemente quando necessário. HubPanel mantém título/fechamento fora da rolagem de seu conteúdo. Veja ADR 0017 e a exceção de encaixe da SC1 em desktop no ADR 0019; breakpoints menores e janela compacta não fazem parte dessa decisão.
-- O alvo define categoria e duração restante. Um guard síncrono impede início concorrente. Timer, persistência, progresso e notificações continuam nas camadas existentes.
-- Tailwind lê o frontmatter de `DESIGN.md` para gerar utilitários e variáveis CSS. PostCSS declara a dependência e recarrega os tokens a cada rebuild; tokens somente de CSS também invalidam o cache.
-- Testes do pipeline ficam em `tests/*.test.js`, fora do typecheck do frontend em `src`.
-- O redesign de `ActiveSessionView` e a decomposição interna dos modais continuam adiados.
+| Area | Specification | Main implementation |
+| --- | --- | --- |
+| View navigation, tray, and minimized focus | [Single window](specs/widget-pip.md) | [Window store](../src/stores/window-store.ts) and [Tauri shell](../src-tauri/src/lib.rs) |
+| Planning, accessibility, and contained scrolling | [Hub](specs/hub.md) | [Hub container](../src/components/ExpandedHubView.svelte) |
+| Countdown and technical pauses | [Timer](specs/timer.md) | [Timer engine](../src/domain/timer-engine.ts) and [session service](../src/services/session-service.ts) |
+| Session history, local-day partitions, and completion | [Sessions](specs/sessions.md) | [Session repository](../src/infra/sqlite-session-repository.ts) and [daily statistics store](../src/stores/daily-stats-store.ts) |
+| Category lifecycle and history | [Categories](specs/categories.md) | [Category repository](../src/infra/sqlite-category-repository.ts) |
+| Goal recurrence, attribution, and completion | [Goals](specs/goals.md) | [Goal domain](../src/domain/goal.ts) and [goal repository](../src/infra/sqlite-goal-repository.ts) |
+| Milestone progress and lifecycle cascades | [Milestones](specs/milestones.md) | [Milestone domain](../src/domain/milestone.ts) and [milestone repository](../src/infra/sqlite-milestone-repository.ts) |
+
+For the rationale behind these boundaries, see the [implemented Agent Notes](../.agents/notes/implemented/). For editing and verification, see the [documentation guide](AGENTS.md) and [testing guide](testing.md).

@@ -1,60 +1,16 @@
-# Especificação: Domínio de Categorias de Trabalho
+# Work categories
 
-## 1. Conceito do Domínio
-As **Categorias de Trabalho** organizam os blocos de atenção consciente em grandes territórios temáticos de foco (ex.: `JOURNAL`, `CÓDIGO & DEV`, `ESCRITA & ZINE`, `ESTUDO & LEITURA`).
-*(Nota: O conceito legado de sub-atividades granulares foi descontinuado em favor da vinculação explícita de Metas e Milestones).*
+Categories organize focus time into named areas. The Hub lets users choose a category for an untargeted block. A block targeted at a goal uses the goal's category. [Goals](goals.md#focus-target)
 
-## 2. Entidades de Domínio
+## Lifecycle
 
-```typescript
-export interface Category {
-  id: string; // Ex: 'cat_dev', 'cat_journal', ou UUID
-  name: string; // Nome em maiúsculas (ex: 'CÓDIGO & DEV')
-  icon: string; // Identificador de ícone Material Symbols
-  colorToken?: string; // Token de cor brutalista opcional
-  isDefault?: boolean; // Flag indicando categoria padrão do sistema
-  isActive?: boolean; // Flag de soft delete (padrão true)
-  createdAt: string; // ISO 8601
-}
+- The default categories are **JOURNAL**, **CÓDIGO & DEV**, **ESCRITA & ZINE**, and **ESTUDO & LEITURA**. Initialization fills in missing defaults while preserving existing customizations. Users can also create their own categories. All categories, including defaults, can be renamed and given a different icon.
+- Deactivation hides a custom category from active lists and preserves its session history. The daily ledger still includes time recorded against deactivated categories. The repository protects default categories from deactivation.
+- In the Hub, a category with linked goals in the loaded active goal list is blocked from deactivation. Reassign or deactivate those goals before deactivating the category. [Category actions](../../src/components/ExpandedHubView.svelte) · [Category lifecycle decision](../../.agents/notes/implemented/architecture/2026-10-22-preserve-history-on-deactivation.md)
+- Goals and milestones replaced sub-activities in the planning flow. Historical session fields remain readable for compatibility. [Sessions](sessions.md#storage-and-compatibility) · [Sub-activity removal decision](../../.agents/notes/implemented/feature/2026-10-22-milestone-lifecycle-and-sub-activity-removal.md)
 
-export interface UpdateCategoryParams {
-  name?: string;
-  icon?: string;
-  colorToken?: string;
-}
-```
+## Editor
 
-## 3. Schema Relacional SQLite
+The editor starts with the current name and icon when editing. The name step leads to a choice of fifteen icons. Moving between steps and selecting an icon preserve the draft. **Salvar Categoria** or **Salvar Alterações** commits from the icon step. [Category editor](../../src/components/modals/NewCategoryModal.svelte)
 
-```sql
-CREATE TABLE IF NOT EXISTS categories (
-  id TEXT PRIMARY KEY,
-  name TEXT NOT NULL,
-  icon TEXT NOT NULL,
-  color_token TEXT,
-  is_default INTEGER DEFAULT 0,
-  is_active INTEGER DEFAULT 1,
-  created_at TEXT NOT NULL
-);
-```
-
-## 4. Regras de Negócio e Ciclo de Vida
-1. **Edição:** Categorias (nome, ícone) podem ser editadas a qualquer momento. Categorias padrão do sistema também podem ser renomeadas e ter seus ícones atualizados.
-2. **Desativação (Soft Delete):** A remoção de categorias é realizada através de desativação (`is_active = 0`), preservando integralmente o histórico de tempo e stamps de sessões passadas.
-3. **Proteção de Categorias Padrão:** Categorias fundamentais do sistema (`isDefault: true` / `is_default: 1`) não podem ser desativadas.
-4. **Validação de Metas Ativas:** Uma categoria personalizada não pode ser desativada se houver metas ativas vinculadas a ela. O usuário deve desativar as metas associadas previamente.
-
-## 5. Categorias Padrão (Seed)
-1. `cat_journal` (`JOURNAL` / `auto_stories`)
-2. `cat_dev` (`CÓDIGO & DEV` / `terminal`)
-3. `cat_writing` (`ESCRITA & ZINE` / `history_edu`)
-4. `cat_study` (`ESTUDO & LEITURA` / `menu_book`)
-
-## 6. Apresentação do Formulário de Criação e Edição
-- O modal tem duas etapas explícitas: informar o nome e escolher um ícone entre os quinze identificadores já disponíveis.
-- Avançar, voltar e escolher um ícone preservam o rascunho sem salvar. A gravação acontece apenas pela ação de salvar na etapa de ícone.
-- Edição inicia com os valores atuais da categoria. A navegação das etapas não adiciona confirmação nem uma região própria de rolagem.
-
-## Verificação no navegador
-
-A suíte `planning` usa `planning-categories` para criar e editar categorias pela interface e verificar as proteções de desativação no repositório do navegador. [Comandos e fixtures](../../bombadil/README.md)
+The category domain owns defaults and normalization. The SQLite repository owns persistence and the browser's in-memory fallback. Bombadil's planning fixtures cover editing and deactivation. [Category domain](../../src/domain/category.ts) · [Category repository](../../src/infra/sqlite-category-repository.ts) · [Bombadil planning fixtures](../../bombadil/README.md)

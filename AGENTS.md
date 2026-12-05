@@ -1,47 +1,27 @@
-# Marrow - Instruções e Diretrizes para Agentes
+# Marrow contributor instructions
 
-Projeto: **Marrow** - Gerenciador de tempo pessoal para desktop (Windows).
-Stack principal: **Tauri 2 + Vite + Svelte (TypeScript)**.
+Marrow is a Windows focus timer and time ledger built with Tauri 2, Vite, Svelte 5, and TypeScript. Use the [README](README.md#setup) for setup and [PRODUCT.md](PRODUCT.md) for product direction.
 
-## Protocolo de Memória e Workflow (OBRIGATÓRIO)
+## Before changing behavior
 
-1. **Leitura (Cold Memory):**
-   - Antes de propor mudanças em um domínio, verifique: `docs/specs/`, `docs/adr/` e `docs/architecture.md`.
-   - NUNCA reverta uma decisão documentada em `docs/adr/` sem autorização explícita do usuário.
+- Read the [runtime map](docs/architecture.md) and the [affected domain specs](docs/architecture.md#domain-contracts) before changing domain behavior. For timer changes, read both the [timer](docs/specs/timer.md) and [session](docs/specs/sessions.md) contracts.
+- Research the mechanism and any accepted decisions in [Agent Notes](.agents/notes/README.md), starting with implemented and proposed notes. Get explicit owner approval before reversing an accepted decision.
+- For any documentation edit, including root files such as `README.md`, `PRODUCT.md`, `DESIGN.md`, and this file, follow [docs/AGENTS.md](docs/AGENTS.md).
 
-2. **Planejamento (Working Memory):**
-   - Para qualquer feature ou refatoração não-trivial, NÃO escreva código de produção imediatamente.
-   - Analise o código existente e tire dúvidas de requisitos.
-   - Crie um plano enxuto em `docs/plans/YYYY-MM-DD-<nome-da-tarefa>.md` contendo:
-     - Objetivo
-     - Arquivos afetados
-     - Mudanças de contrato/schema
-     - Checklist de etapas testáveis
-   - **Pare e aguarde aprovação humana do plano.**
+## Owner approval
 
-3. **Execução Incremental (TDD):**
-   - Após aprovação do plano, execute uma etapa do checklist por vez:
-     - Escreva/atualize o teste correspondente e rode o comando de teste para confirmar a falha.
-     - Implemente o código mínimo até o teste passar e o typecheck/linter ficarem limpos.
-     - Marque o item como concluído (`[x]`) diretamente no arquivo em `docs/plans/`.
+- For consequential work, such as a feature, a nontrivial refactor, or a change to a shared contract, schema, or persistence boundary, write a proposal under `.agents/notes/proposed/`. Include the objective, affected files, contract or schema changes, alternatives, and a testable checklist. Get explicit approval from the human owner before implementation.
+- Follow the [Agent Notes format and lifecycle](.agents/notes/README.md#paths-and-lifecycle). Implement and verify the approved steps, then update affected current references and keep lasting rationale in an implemented note. [Planning and handoff](docs/AGENTS.md#planning-and-handoff)
 
-4. **Sincronização de Memória (Fechamento):**
-   - Ao concluir todas as etapas do plano:
-     - Atualize ou crie a especificação correspondente em `docs/specs/<dominio>.md` refletindo o estado final real do sistema.
-     - Se uma escolha técnica importante foi tomada, registre um ADR curto em `docs/adr/`.
-     - Remova o arquivo temporário de `docs/plans/`.
-     - Sugira atualizações neste `AGENTS.md` APENAS se um comando mudou ou se descobrirmos uma armadilha crítica recorrente (mantenha este arquivo abaixo de 150 linhas).
+## Design and code review
 
-## Comandos Principais
+- Read root [DESIGN.md](DESIGN.md) before the first concept, including sketches and mockups. Apply it to every new or revised visual choice. A copy edit in an existing view only brings the copy into scope. Get explicit owner approval before a design departure.
+- For visible work, review token and component choices in code and inspect the affected viewport and state in a real browser or the desktop app. Record the rendering and interaction evidence. [Rendered verification](docs/testing.md#playwright)
+- Keep state, timers, and services headless and pass state and callbacks to composable presentation components. Use the Tauri notification plugin for native Windows notifications. In Svelte 5 legacy modal forms, keep the open check, initialization, and both `wasOpen` assignments in one reactive block. [Code boundaries](docs/architecture.md#code-boundaries) · [Runtime environments](docs/architecture.md#runtime-environments) · [Modal lifecycle](docs/specs/hub.md#planning-and-dialogs)
+- Name new modules for their responsibility. Use kebab-case for TypeScript files, PascalCase for Svelte components, and matching colocated test stems, such as `timer-engine.test.ts` and `ExpandedHubView.test.ts`. Use code comments to explain rationale or constraints.
+- Review the diff against the agreed scope, affected contracts, and the evidence for changed behavior.
 
-- Instalação: `pnpm install`
-- Testes unitários: `pnpm test`
-- Typecheck: `pnpm check`
-- Executar em desenvolvimento: `pnpm tauri dev`
-- Build de produção: `pnpm tauri build`
+## Verification
 
-## Diretrizes de Design e Código
-- **Desacoplamento de UI:** O usuário possui design próprio pronto. Mantenha a lógica de estado, timers e serviços totalmente isolados da casca visual (headless / composable stores).
-- **Notificações:** Usar API nativa de notificações do Windows via plugin do Tauri (`@tauri-apps/plugin-notification`).
-- **Modo Widget:** Janela com suporte a modo widget (compacto, sempre visível/área separada) e modo expandido.
-- **Ciclo de Vida em Modais (Svelte 5):** Nunca declare `$: wasOpen = isOpen` separadamente de condicionais reativas (o compilador reordena topologicamente e quebra a inicialização). Isole guards de abertura sempre dentro de um bloco único: `$: if (isOpen) { if (!wasOpen) { initForm(); wasOpen = true; } } else { wasOpen = false; }`.
+- Execute the affected behavior through its normal entry point for ordinary code changes. During iteration, select only tests that own the edited files or affected behavior. Write or strengthen a focused test first when a silent regression would be costly, verify the intended failure, then verify the fix. [Test selection](docs/testing.md#choose-the-smallest-proof) · [Real SQLite](docs/testing.md#real-sqlite)
+- Use `pnpm check:changed` for scoped local checks. For ordinary prose, review the diff, resolve changed links and anchors, and verify changed factual claims against source. Every root `DESIGN.md` edit also requires `pnpm test tests/design-tokens.test.js`. Mixed changes combine the applicable checks. [Gate behavior and evidence](docs/testing.md#local-changed-file-checks)

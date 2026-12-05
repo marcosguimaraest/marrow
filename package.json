@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
+    "check:changed": "node scripts/check-changed.mjs",
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:bombadil": "node bombadil/run.mjs --spec smoke --fixture interrupted-session",

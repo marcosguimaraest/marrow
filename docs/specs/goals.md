@@ -1,146 +1,36 @@
-# Especificação: Domínio de Metas (Goals)
+# Goals
 
-## 1. Conceito do Domínio
-O **Sistema de Metas** permite que o usuário firme compromissos deliberados de tempo e entregas, organizados em três horizontes temporais:
-1. `FIXED_DAILY` (Fixa Diária): Compromisso recorrente diário (ex.: 1h 30m de código todo dia) cujo progresso reinicia a cada novo dia local às 00:00.
-2. `DAILY` (Só Hoje): Meta pontual estabelecida especificamente para um dia de trabalho.
-3. `CYCLE` (Ciclo Semanal / Longo Prazo): Meta de entrega acumulativa com escopo de múltiplos dias (ex.: 10h no Ciclo 08).
+Goals track a target amount of focus in one category. A goal may stand alone or belong to a [milestone](milestones.md). Focus counts toward a goal when the session carries that goal's ID.
 
-## 2. Entidade de Domínio: `Goal`
+## Progress and local dates
 
-```typescript
-export type GoalType = 'FIXED_DAILY' | 'DAILY' | 'CYCLE';
-export type GoalStatus = 'ACTIVE' | 'COMPLETED' | 'ARCHIVED' | 'ABANDONED';
-export type GoalColorTheme = 'FOREST' | 'AMBER' | 'TERRACOTTA' | 'INK';
+| Goal type | Evaluation |
+| --- | --- |
+| `FIXED_DAILY` · **FIXA DIÁRIA** | Uses sessions assigned to the local date being viewed. The next day starts a new recurrence and prior effort remains in history. |
+| `DAILY` · **SÓ HOJE** | Uses sessions on the goal's assigned local date. The day's goal list includes the goal only on that date. |
+| `CYCLE` · **CICLO** | Uses all sessions linked to the goal across days, including for standalone goals. |
 
-export interface Goal {
-  id: string;
-  title: string;
-  description?: string;
-  categoryId: string;
-  type: GoalType;
-  targetDurationSec: number;
-  date?: string; // YYYY-MM-DD para DAILY
-  cycleId?: string; // para CYCLE
-  milestoneId?: string; // Vínculo com Milestone pai (opcional)
-  colorTheme?: GoalColorTheme; // Paleta de completude ('FOREST', 'AMBER', 'TERRACOTTA', 'INK')
-  status?: GoalStatus; // Ciclo de vida (ACTIVE, COMPLETED, ARCHIVED, ABANDONED)
-  isActive?: boolean; // Flag de soft delete (padrão true)
-  createdAt: string;
-  completedAt?: string; // instante UTC real da conclusão
-  completedLocalDate?: string; // YYYY-MM-DD no fuso local da conclusão
-}
+The Hub displays the day's accumulated time for daily goals and all-time accumulated time for cycle goals. The linked-goal list within a milestone includes all attributed time in its accumulated total, while completion and percentage for daily goals still use the applicable date. Percentages round to the nearest whole number and cap at 100. Completion means the evaluated focus reached the target or a valid manual completion applies. Cards retain the status labels **NÃO INICIADA**, **EM ANDAMENTO**, and **CONCLUÍDA**. [Goal calculation](../../src/domain/goal.ts) · [Goal repository](../../src/infra/sqlite-goal-repository.ts) · [Milestone aggregation decision](../../.agents/notes/implemented/architecture/2026-10-31-separate-milestone-effort-from-daily-evaluation.md)
 
-export interface UpdateGoalParams {
-  title?: string;
-  description?: string;
-  categoryId?: string;
-  type?: GoalType;
-  targetDurationSec?: number;
-  date?: string | null;
-  cycleId?: string | null;
-  milestoneId?: string | null;
-  colorTheme?: GoalColorTheme;
-  status?: GoalStatus;
-}
+## Completion and deactivation
 
-export interface GoalProgress {
-  goalId: string;
-  accumulatedSec: number;
-  targetDurationSec: number;
-  percentage: number;
-  isCompleted: boolean;
-  statusText: 'NÃO INICIADA' | 'EM ANDAMENTO' | 'CONCLUÍDA';
-  formattedAccumulated: string;
-  formattedTarget: string;
-  formattedProgress: string;
-}
-```
+- **CONCLUIR META** can complete a goal early. Direct completion and milestone cascades record a UTC instant and the corresponding civil date from the same clock reading. A metadata edit preserves both values. Reopening, archiving, or abandoning clears both. [Completion stamp](../../src/domain/goal-completion.ts) · [Local completion decision](../../.agents/notes/implemented/architecture/2026-11-30-goal-completion-instant-and-local-day.md) · [Milestone cascades](milestones.md#lifecycle)
+- Manual completion of a fixed daily goal applies only to the saved local day, including after a time zone change. For an older mark, a valid date prefix of the stored completion timestamp supplies the legacy day. If neither is usable, sessions determine the recurrence's progress. Manual completion for a daily or cycle goal persists until its status is changed.
+- **REABRIR META** clears manual completion and the card's status is recalculated from logged focus. A completed card shows actual focus without the target duration. A completed or deactivated goal is cleared as the selected focus target. Deactivation hides the goal from active lists and preserves linked session history. [Goal store](../../src/stores/goal-store.ts) · [Early completion decision](../../.agents/notes/implemented/feature/2026-10-31-manual-goal-completion.md)
 
-## 3. Schema Relacional SQLite
+## Editing and compatibility
 
-```sql
-CREATE TABLE IF NOT EXISTS goals (
-  id TEXT PRIMARY KEY,
-  title TEXT NOT NULL,
-  description TEXT,
-  category_id TEXT NOT NULL,
-  type TEXT NOT NULL, -- 'FIXED_DAILY', 'DAILY', 'CYCLE'
-  target_duration_sec INTEGER NOT NULL,
-  date TEXT, -- YYYY-MM-DD
-  cycle_id TEXT,
-  milestone_id TEXT,
-  color_theme TEXT DEFAULT 'FOREST', -- 'FOREST', 'AMBER', 'TERRACOTTA', 'INK'
-  status TEXT DEFAULT 'ACTIVE', -- 'ACTIVE', 'COMPLETED', 'ARCHIVED', 'ABANDONED'
-  is_active INTEGER DEFAULT 1,
-  created_at TEXT NOT NULL,
-  completed_at TEXT, -- instante UTC real
-  completed_local_date TEXT, -- YYYY-MM-DD local da conclusão
-  FOREIGN KEY (category_id) REFERENCES categories(id)
-);
+- Creating a daily goal or converting a goal to daily uses a valid explicit civil date or the current local date. Editing an existing daily goal preserves its date when omitted. An explicit invalid daily date, including `null`, fails before persistence.
+- In partial updates, omission keeps applicable values and `null` clears optional links such as a milestone or cycle. Changing type clears fields that no longer apply. A cycle ID is optional and a nonblank ID is preserved as supplied. The default cycle goal explicitly supplies its cycle ID.
+- A legacy daily goal with an unusable date gets a date from a valid creation timestamp in the migration's local time zone. Without a usable timestamp, the record and its history remain available for explicit repair and the goal stays outside the dated list. Valid dates survive repeated migration runs.
+- Legacy completion migration preserves the stored instant and materializes its valid date prefix as the completion day. It preserves previously repaired days. SQLite adds missing columns before creating indexes that depend on them. [Goal migration](../../src/infra/sqlite-goal-repository.ts) · [Optional relationship decision](../../.agents/notes/implemented/bug-fix/2026-10-28-guard-modal-initialization-and-preserve-explicit-edits.md)
 
-CREATE INDEX IF NOT EXISTS idx_goals_date ON goals (date);
-CREATE INDEX IF NOT EXISTS idx_goals_type ON goals (type);
-CREATE INDEX IF NOT EXISTS idx_goals_category_id ON goals (category_id);
--- Índices para colunas migradas (criados com segurança em migrateSchema):
-CREATE INDEX IF NOT EXISTS idx_goals_milestone_id ON goals (milestone_id);
-CREATE INDEX IF NOT EXISTS idx_goals_status ON goals (status);
-```
+## Focus target
 
-> [!NOTE]
-> Para compatibilidade retroativa com bancos pré-existentes, as colunas migradas (`milestone_id`, `status`, `color_theme`, `completed_local_date`) são criadas de forma idempotente via `ALTER TABLE` no método `migrateSchema` do repositório SQLite.
+Selecting a goal displays its summary and, when available, its parent milestone with its completion percentage and completed-goal count. The goal locks the category and duration presets. The duration is the remaining focus rounded up to a whole minute. **INICIAR FOCO (X MIN)** reflects that duration. **Desvincular Meta** restores category choice and the default 45 minutes. Linking or unlinking a cycle goal's milestone preserves its accumulated focus and remaining time. [Hub](hub.md) · [Target binding decision](../../.agents/notes/implemented/feature/2026-10-31-bind-focus-block-to-selected-goal.md)
 
-## 4. Regras de Negócio e Cálculo de Progresso
-- **Atribuição Estrita por Sessão:** Uma meta acumula tempo quando uma sessão é disparada apontando para seu `goal_id`.
-- **Cálculo de Progresso Diário:**
-  - No Hub, `accumulatedSec` soma as sessões do dia para metas diárias e as de todo o histórico para metas de ciclo. Na lista de metas vinculadas do marco, o campo inclui todo o histórico atribuído à meta.
-  - Para metas `FIXED_DAILY`, a porcentagem, o status e o tempo restante usam apenas as sessões ocorridas na data consultada; o dia seguinte reavalia a recorrência sem apagar o esforço anterior.
-  - Para metas `DAILY`, a avaliação usa as sessões da data atribuída à meta. Uma data ausente ou inválida não participa da consulta por dia.
-  - Para metas `CYCLE`, a avaliação usa o total histórico de todas as sessões ligadas ao `goal_id`, de qualquer dia, inclusive quando a meta está avulsa (sem marco).
-- **Percentual e Status:**
-  - `percentage = min(100, round((avaliação / targetDurationSec) * 100))`
-  - Se a avaliação for 0 e não concluída: `NÃO INICIADA`
-  - Se `0 < avaliação < targetDurationSec` e não concluída: `EM ANDAMENTO`
-  - Se a avaliação atingir `targetDurationSec` ou houver conclusão explícita válida para a data: `CONCLUÍDA` com `percentage = 100` e rodapé `✓ CONCLUÍDA`.
-- **Conclusão Antecipada e Ciclo Diário:**
-  - Qualquer meta pode ser concluída antecipadamente através do menu de contexto. A conclusão direta e a cascata a partir do marco gravam `completed_at` UTC real e `completed_local_date` a partir da mesma leitura de relógio.
-  - Uma edição comum conserva as marcas. Reabrir, arquivar ou abandonar limpa ambas. A cascata reverte o estado do marco se a atualização das metas falhar, permitindo repetir a operação sem divergência entre pai e filhas.
-  - Para metas `FIXED_DAILY`, a conclusão manual vale exclusivamente para o dia civil local registrado em `completed_local_date`. No dia seguinte, a meta volta a apresentar status ativo/zerado. Marcos antigos sem essa coluna usam o prefixo de data válido de `completed_at`; uma marca inutilizável não comprova conclusão manual em nenhum dia.
-  - Para metas `DAILY` ou `CYCLE`, a conclusão manual persiste até eventual reabertura pelo usuário.
-  - Ao ser concluída, a telemetria passa a exibir estritamente o tempo real acumulado (ex.: `⏱ 42m` ou `⏱ 0m`), omitindo o tempo planejado.
-  - Se a meta concluída for o `ALVO` atualmente selecionado, ela é desmarcada automaticamente.
+## Cards and editor
 
-## 4.1 Criação, Edição e Compatibilidade
-- Ao criar uma meta `DAILY` ou converter outro tipo para `DAILY`, usa-se a data civil explícita válida ou o dia local da operação. Uma edição comum conserva a data original.
-- Na atualização parcial, omissão conserva um valor aplicável, `null` remove um vínculo opcional e uma data diária explícita inválida falha antes da gravação. Representar ausência como `NULL` no SQLite.
-- Uma mudança de tipo limpa os campos que deixaram de se aplicar. O identificador de uma meta `CYCLE` é opcional. O formulário preserva vínculos existentes. A meta inicial de exemplo `goal_seed_3` declara explicitamente seu vínculo com `cycle_08`.
-- Para uma meta diária legada sem data utilizável, deriva-se a data uma vez de `created_at` válido no fuso local da migração. Sem instante confiável, o registro e o histórico são mantidos, a meta fica fora da consulta por dia e aceita correção explícita. Reexecutar a migração preserva as datas já reparadas.
-- Para metas antigas concluídas, `completed_at` é preservado e seu prefixo de data válido é materializado em `completed_local_date`. A migração é idempotente e não reescreve o instante original.
+Click, Enter, or Space toggles a goal target. Right-click or the menu button exposes the goal's actions. The themed progress fill uses a solid clipped layer with matching text contrast and covers the whole card on completion. The goal and milestone palettes share the four themes defined through the [design system](../../DESIGN.md). Forest is the default for older records without a theme. [Goal card](../../src/components/hub/GoalCard.svelte) · [Theme mapping](../../src/domain/goal-theme.ts) · [Solid progress decision](../../.agents/notes/implemented/feature/2026-10-31-solid-themed-goal-progress.md)
 
-## 5. Edição e Desativação (Soft Delete)
-- **Edição:** Título, descrição, categoria vinculada, tipo, duração alvo e cor de completude podem ser editados a qualquer momento pelo modal preenchido com dados existentes.
-- **Desativação:** A remoção é realizada marcando `is_active = 0`, ocultando a meta das listagens ativas e desmarcando-a como alvo ativo caso esteja selecionada, enquanto todo o histórico de sessões anteriores permanece intacto.
-
-## 6. Apresentação Visual e Ergonomia (Neo-Brutalism Pure)
-- **Preenchimento Horizontal de Progresso (Split Fill):**
-  - Em andamento: preenchimento sólido da cor configurada (`FOREST`: `#13542e`, `AMBER`: `#f2a900`, `TERRACOTTA`: `#c04b12`, `INK`: `#181816`) por `clip-path`. O texto adapta-se ao contraste do tema: claro em floresta/terracota/nanquim e escuro em âmbar. A área branca restante preserva texto escuro.
-  - Concluída: preenchimento completo na cor de completude configurada (`FOREST`, `AMBER`, `TERRACOTTA`, `INK`) com selo circular de checkmark `✓`.
-  - Não iniciada: superfície branca com badge `0%`.
-- **Top Header do Card:** Pílulas de alto contraste com cantos arredondados contendo categoria e horizonte temporal.
-- **Rodapé:** Linha divisória carimbada separando o status à esquerda (`◯ NÃO INICIADA`, `⏳ EM ANDAMENTO`, `✓ CONCLUÍDA`) e a telemetria de tempo limpa à direita (`⏱ 35 min / 1h 20 min` em andamento, ou `⏱ 42 min` quando concluída) sem cápsula arredondada.
-- **Interação Desacoplada (Menu de Contexto):** Clique esquerdo, Enter ou Espaço alternam o alvo. Clique direito ou botão de menu acessível oferecem conclusão/reabertura, edição e desativação. `GoalCard.svelte` é puro, controlado por props/callbacks no drawer.
-
-## 7. Integração com o Disparador de Hiperfoco
-- **Card de Alvo e Categoria Travada:** Ao selecionar uma meta (`selectedGoalId`), o centro do Hub mostra o Card de Compromisso Alvo. A categoria fica estritamente travada à meta, com indicador de cadeado; os ajustes mantêm a seleção de categoria desabilitada enquanto houver alvo.
-- **Exibição Contextual do Milestone Pai:** Caso a meta esteja vinculada a um marco/milestone (`goal.milestoneId`), exibe-se um box lateral integrado com o título, percentual de conclusão e contador de metas do marco.
-- **Amarração de Duração ao Tempo Restante:** O bloco usa `goalRemainingMin = ceil(max(0, targetDurationSec - accumulatedSec) / 60)`. O botão reflete a duração (`INICIAR FOCO (X MIN)`), e os presets ficam bloqueados.
-- **Desvinculação Rápida:** Um botão "Desvincular Meta" restaura a qualquer momento o seletor padrão de categorias e a duração padrão de 45 minutos.
-
-## 8. Apresentação do Formulário de Criação e Edição
-- O modal distribui título, descrição, milestone e categoria na coluna esquerda; tipo, duração alvo e as quatro cores de meta ficam na coluna direita.
-- Milestone e categoria usam seletores compactos. Escolher um milestone que tenha categoria aplica a categoria correspondente, preservando o comportamento existente.
-- Ações de salvar e cancelar permanecem juntas no rodapé do cartão, fora das colunas do formulário. O conteúdo não cria uma região própria de rolagem.
-
-## Verificação no navegador
-
-A suíte `planning` usa `planning-goals` para exercitar formulários e seleção de metas. As verificações comparam o alvo e o progresso apresentados com os dados da fixture após as mudanças. [Comandos e fixtures](../../bombadil/README.md)
+The editor opens with existing values. The left column holds the title, description, milestone, and category. The right holds the type, target duration, and theme. Choosing a milestone with a category applies that category. Both columns share the dialog layout, with save and cancel together in the footer and no separate form scroll region. [Goal editor](../../src/components/modals/NewGoalModal.svelte) · [Bombadil planning fixtures](../../bombadil/README.md)
