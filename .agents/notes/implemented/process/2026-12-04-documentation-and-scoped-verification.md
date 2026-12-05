@@ -23,4 +23,4 @@ Keep proposals, approval checkpoints, and working checklists in Agent Notes. Mov
 
 ## Consequences
 
-Contributors can trace a change from the current contract to the owning verification layer. A passing gate covers the commands it selected. Links, factual claims, rendered behavior, and native Windows integration still require the relevant reviewer evidence. The gate runs locally, and the product roadmap tracks CI integration. [Testing guide](../../../../docs/testing.md) · [Future work](../../../../PRODUCT.md#future-work)
+Contributors can trace a change from the current contract to the owning verification layer. A passing gate covers the commands it selected. Links, factual claims, rendered behavior, and native Windows integration still require the relevant reviewer evidence. The gate started as a local check and still supports that use. The CI workflow also runs it for pull requests to `main` using the event's base SHA. [Testing guide](../../../../docs/testing.md) · [GitHub Actions](../../../../docs/testing.md#github-actions)

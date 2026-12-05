@@ -1,0 +1,327 @@
+name: Release
+
+# Windows delivery. A manual dispatch builds the x64 NSIS installer as a
+# downloadable artifact and stops there. A newly created vMAJOR.MINOR.PATCH
+# tag first passes validation and the full CI checks on the exact tag
+# commit, then packages that commit; only then does the privileged draft
+# job create a draft release holding the proven installer artifact. Nothing
+# is published automatically: the owner installs and smokes the installer
+# before publishing the draft. Verification and packaging jobs are
+# read-only and pass no repository secrets; only the draft job may write,
+# and it never checks out or runs repository code.
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate tag
+    if: ${{ github.event_name == 'push' }}
+    runs-on: windows-2025
+    steps:
+      - name: Check out the tag commit with full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Rust
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          toolchain: '1.99.1'
+
+      - name: Validate tag, commit, and versions
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+          EVENT_SHA: ${{ github.sha }}
+          TAG_CREATED: ${{ github.event.created }}
+        run: |
+          if ($env:TAG_CREATED -ne 'true') {
+            throw "Tag '$($env:TAG_NAME)' was not newly created; a moved or updated tag cannot start a release."
+          }
+          if ($env:TAG_NAME -match '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+            $tagVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3])"
+          } else {
+            throw "Tag '$($env:TAG_NAME)' is not a canonical vMAJOR.MINOR.PATCH version."
+          }
+
+          $head = (git rev-parse 'HEAD^{commit}').Trim()
+          if ($LASTEXITCODE -ne 0) { throw 'git rev-parse failed.' }
+          if ($head -ne $env:EVENT_SHA) {
+            throw "Checked-out commit $head does not match the event commit $($env:EVENT_SHA)."
+          }
+
+          $peeled = (git rev-list -n 1 "refs/tags/$($env:TAG_NAME)").Trim()
+          if ($LASTEXITCODE -ne 0) { throw "Cannot resolve tag '$($env:TAG_NAME)' to a commit." }
+          if ($peeled -ne $head) {
+            throw "Tag '$($env:TAG_NAME)' peels to $peeled, not the event commit $head."
+          }
+
+          git rev-parse --verify --quiet origin/main | Out-Null
+          if ($LASTEXITCODE -ne 0) {
+            throw 'The origin/main ref is unavailable in this checkout; refusing to skip the main-ancestry check.'
+          }
+          git merge-base --is-ancestor $head origin/main
+          if ($LASTEXITCODE -ne 0) {
+            throw "Commit $head is not an ancestor of origin/main."
+          }
+
+          $packageVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tauriVersion = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $cargoMeta = cargo metadata --no-deps --format-version 1 --manifest-path src-tauri/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw 'cargo metadata failed.' }
+          $cargoVersion = (($cargoMeta | ConvertFrom-Json).packages | Where-Object { $_.name -eq 'marrow' }).version
+
+          foreach ($pair in @(
+            @('package.json', $packageVersion),
+            @('src-tauri/tauri.conf.json', $tauriVersion),
+            @('Cargo.toml via cargo metadata', $cargoVersion)
+          )) {
+            if ($pair[1] -ne $tagVersion) {
+              throw "$($pair[0]) reports version '$($pair[1])', but tag '$($env:TAG_NAME)' is version '$tagVersion'."
+            }
+          }
+          Write-Host "Tag '$($env:TAG_NAME)' validated at commit $head (version $tagVersion)."
+
+  # Full checks run only for a validated tag push. A manual dispatch skips
+  # validation and checks entirely and goes straight to packaging.
+  checks:
+    name: Full checks
+    needs: validate
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.validate.result == 'success' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    name: Package installer
+    needs: [validate, checks]
+    # Manual dispatch packages directly. A tag push packages only after
+    # successful validation and successful same-commit full checks. The
+    # status function keeps these result checks authoritative when a
+    # needed job was skipped (manual dispatch skips validate and checks).
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || (needs.validate.result == 'success' && needs.checks.result == 'success')) }}
+    runs-on: windows-2025
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      commit: ${{ github.sha }}
+      installer-name: ${{ steps.verify.outputs.installer-name }}
+    steps:
+      - name: Check out the event commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.5.0'
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: '11.1.3'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Set up Rust
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          toolchain: '1.99.1'
+          target: 'x86_64-pc-windows-msvc'
+
+      # pnpm consumes the first `--` separator, so the doubled separator
+      # delivers `-- --locked` to the Tauri CLI, which forwards `--locked`
+      # to Cargo. With a single separator the CLI rejects `--locked` itself.
+      - name: Build the NSIS installer
+        run: pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis --no-sign -- -- --locked
+
+      - name: Verify exactly one nonempty installer
+        id: verify
+        env:
+          BUNDLE_DIR: ${{ github.workspace }}/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis
+        run: |
+          $installers = @(Get-ChildItem -Path $env:BUNDLE_DIR -Filter '*.exe')
+          if ($installers.Count -ne 1) {
+            throw "Expected exactly one NSIS installer in the bundle directory, found $($installers.Count)."
+          }
+          $installer = $installers[0]
+          if ($installer.Length -le 0) {
+            throw "Installer '$($installer.FullName)' is empty."
+          }
+          "installer-name=$($installer.Name)" | Add-Content $env:GITHUB_OUTPUT
+          "installer-path=src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/$($installer.Name)" | Add-Content $env:GITHUB_OUTPUT
+          Write-Host "Installer $($installer.Name) ($($installer.Length) bytes) verified."
+
+      - name: Upload installer artifact
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: marrow-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ steps.verify.outputs.installer-path }}
+          if-no-files-found: error
+
+  draft:
+    name: Draft release
+    needs: package
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.package.result == 'success' }}
+    runs-on: windows-2025
+    permissions:
+      contents: write
+    # Serialize draft creation per tag; queue instead of cancelling so a
+    # rerun never races an in-flight draft creation.
+    concurrency:
+      group: release-draft-${{ github.ref_name }}
+      cancel-in-progress: false
+    steps:
+      # Fail closed unless the package job reported exactly one positive
+      # decimal artifact ID. Without this gate an empty output would make
+      # download-artifact fall back to listing and downloading every
+      # artifact of the run instead of only the proven installer.
+      - name: Require the package artifact ID
+        env:
+          ARTIFACT_ID: ${{ needs.package.outputs.artifact-id }}
+        run: |
+          if ($env:ARTIFACT_ID -notmatch '^[1-9][0-9]*$') {
+            throw "Package job output 'artifact-id' is missing or malformed ('$($env:ARTIFACT_ID)'); refusing to proceed without the proven artifact ID."
+          }
+
+      # Consume only the proven package artifact, by ID. This job never
+      # checks out the repository or runs repository code.
+      - name: Download the proven installer artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
+          path: installer
+
+      - name: Create or verify the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG_NAME: ${{ github.ref_name }}
+          SOURCE_COMMIT: ${{ needs.package.outputs.commit }}
+          EXPECTED_INSTALLER: ${{ needs.package.outputs.installer-name }}
+          ARTIFACT_DIR: ${{ github.workspace }}/installer
+        run: |
+          $tag = $env:TAG_NAME
+          $commit = $env:SOURCE_COMMIT
+          $expectedInstaller = $env:EXPECTED_INSTALLER
+          $repo = $env:GH_REPO
+
+          function Get-GhJson([string]$Path) {
+            $raw = gh api $Path
+            if ($LASTEXITCODE -ne 0) { throw "gh api $Path failed (exit $LASTEXITCODE)." }
+            return ($raw | ConvertFrom-Json)
+          }
+
+          # Resolve the live tag through any nested annotated tag objects
+          # to a commit. The walk is bounded and rejects repeated objects.
+          function Resolve-LiveCommit([string]$TagName) {
+            $ref = Get-GhJson "repos/$repo/git/ref/tags/$TagName"
+            $sha = $ref.object.sha
+            $type = $ref.object.type
+            $seen = @{}
+            $depth = 0
+            while ($type -eq 'tag') {
+              if ($seen.ContainsKey($sha)) { throw "Tag '$TagName' resolution loops at object $sha." }
+              $seen[$sha] = $true
+              $depth += 1
+              if ($depth -gt 10) { throw "Tag '$TagName' nests more than 10 tag objects; refusing to follow it." }
+              $tagObj = Get-GhJson "repos/$repo/git/tags/$sha"
+              $sha = $tagObj.object.sha
+              $type = $tagObj.object.type
+            }
+            if ($type -cne 'commit') { throw "Tag '$TagName' resolves to a $type object ($sha), not a commit." }
+            return $sha
+          }
+
+          function Assert-LiveTagCommit {
+            $live = Resolve-LiveCommit $tag
+            if ($live -cne $commit) {
+              throw "Live tag '$tag' points to $live instead of packaged commit $commit; refusing to draft."
+            }
+          }
+
+          # Reconfirm the live tag still peels to the packaged commit.
+          Assert-LiveTagCommit
+
+          # Find any existing release for this exact tag (case-sensitive)
+          # across every page of the paginated list, which includes
+          # drafts. An API failure throws above and is never mistaken for
+          # a missing release; a second exact match is ambiguous and also
+          # stops the job before anything is treated as absent or ready.
+          $release = $null
+          $exactMatches = 0
+          for ($page = 1; ; $page++) {
+            $items = @(Get-GhJson "repos/$repo/releases?per_page=100&page=$page")
+            foreach ($item in $items) {
+              if ($item.tag_name -ceq $tag) {
+                $exactMatches += 1
+                $release = $item
+                if ($exactMatches -gt 1) { throw "Ambiguous lookup: multiple releases exist for tag '$tag'." }
+              }
+            }
+            if ($items.Count -lt 100) { break }
+          }
+
+          # The downloaded artifact must hold exactly the packaged
+          # installer, matched by exact (case-sensitive) name.
+          $installers = @(Get-ChildItem -Recurse -Path $env:ARTIFACT_DIR -Filter '*.exe')
+          if ($installers.Count -ne 1) {
+            throw "Expected exactly one installer in the downloaded artifact, found $($installers.Count)."
+          }
+          $installer = $installers[0]
+          if ($installer.Length -le 0) { throw "Downloaded installer '$($installer.FullName)' is empty." }
+          if ($installer.Name -cne $expectedInstaller) {
+            throw "Downloaded installer '$($installer.Name)' does not match the packaged installer '$expectedInstaller'."
+          }
+
+          if ($null -eq $release) {
+            # The GitHub API has no atomic expected-OID precondition for
+            # creating a release, so re-verify the live tag immediately
+            # before and after the create call. This narrows but cannot
+            # eliminate the move race; a post-write mismatch fails the
+            # job without deleting or altering the draft.
+            Assert-LiveTagCommit
+            $notesPath = Join-Path $env:RUNNER_TEMP 'release-notes.txt'
+            Set-Content -Path $notesPath -Value "Source commit: $commit`nInstaller: $($installer.Name)`n"
+            gh release create $tag --repo $repo --draft --verify-tag --title $tag --notes-file $notesPath $installer.FullName
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed (exit $LASTEXITCODE)." }
+            $liveAfterCreate = Resolve-LiveCommit $tag
+            if ($liveAfterCreate -cne $commit) {
+              throw "Tag '$tag' moved to $liveAfterCreate during draft creation (expected packaged commit $commit). The draft was left unaltered for owner review."
+            }
+            Write-Host "Draft release '$tag' created from commit $commit with $($installer.Name)."
+          } elseif (-not $release.draft) {
+            Write-Host "Release '$tag' is already published; leaving it untouched."
+          } else {
+            # A rerun accepts an existing draft only when it records
+            # exactly one provenance line naming the packaged commit and
+            # holds exactly one fully uploaded, nonempty asset with the
+            # expected name. Anything else, including an empty starter
+            # asset from an interrupted upload or a commit mentioned only
+            # in prose, stops for owner review.
+            $bodyLines = @()
+            if ($null -ne $release.body) { $bodyLines = @($release.body -split '\r?\n') }
+            $provenanceLines = @($bodyLines | Where-Object { $_.StartsWith('Source commit:') })
+            $exactLines = @($bodyLines | Where-Object { $_ -ceq "Source commit: $commit" })
+            $assets = @($release.assets)
+            $assetOk = $assets.Count -eq 1 -and
+              $assets[0].name -ceq $expectedInstaller -and
+              $assets[0].state -ceq 'uploaded' -and
+              $assets[0].size -gt 0
+            if ($provenanceLines.Count -eq 1 -and $exactLines.Count -eq 1 -and $assetOk) {
+              Write-Host "Draft release '$tag' already holds the expected installer from commit $commit; leaving it untouched."
+            } else {
+              throw "Existing draft release '$tag' is incomplete or conflicting (provenance lines: $($provenanceLines.Count); exact commit lines: $($exactLines.Count); assets: $($assets.Count); single uploaded nonempty exact-name asset: $assetOk); owner review required."
+            }
+          }

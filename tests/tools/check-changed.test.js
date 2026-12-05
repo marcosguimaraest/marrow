@@ -262,15 +262,35 @@ describe('check:changed path discovery and comparison base', () => {
 
   it('reports an untracked-file discovery failure instead of proceeding', () => {
     const repo = makeRepo();
-    const excludesDirectory = mkdtempSync(path.join(tmpdir(), 'marrow-excludes-dir-'));
-    temporaryDirectories.push(excludesDirectory);
-    git(repo, ['config', 'core.excludesFile', excludesDirectory]);
+    write(repo, 'tests/tools/check-changed.test.js', '// fixture test\n');
+    git(repo, ['add', 'tests/tools/check-changed.test.js']);
     const { runner, log } = makeRunner();
+    const injectedError = 'injected git ls-files failure';
+    const probe = makeProbe([
+      "const childProcess = require('node:child_process');",
+      "const { syncBuiltinESMExports } = require('node:module');",
+      "const { isDeepStrictEqual } = require('node:util');",
+      'const { spawnSync } = childProcess;',
+      "const untrackedArgs = ['ls-files', '--others', '--exclude-standard', '-z'];",
+      'childProcess.spawnSync = (file, args, options) => {',
+      "  if (file === 'git' && isDeepStrictEqual(args, untrackedArgs)) {",
+      `    return { status: 128, stdout: Buffer.alloc(0), stderr: Buffer.from(${JSON.stringify(injectedError)}) };`,
+      '  }',
+      '  return spawnSync(file, args, options);',
+      '};',
+      'syncBuiltinESMExports();',
+      '',
+    ].join('\n'));
 
-    const result = runCli(repo, { runner, log });
+    const result = runCli(repo, {
+      runner,
+      log,
+      env: { NODE_OPTIONS: `--require ${JSON.stringify(probe)}` },
+    });
 
-    expect(result.status).not.toBe(0);
-    expect(result.output).toMatch(/untracked/i);
+    expect(result.status, result.output).toBe(1);
+    expect(result.output).toContain(`cannot list untracked files: ${injectedError}`);
+    expect(readLog(log)).toEqual([]);
   });
 
   it('exits nonzero and names unmerged index entries', () => {

@@ -1,0 +1,91 @@
+name: CI
+
+# Hosted verification for changes to main. Pull requests additionally run
+# the scoped changed-file gate against the immutable PR base SHA; every
+# event runs the full suites on the event commit. The
+# full-checks job is also exposed through workflow_call so the release
+# workflow can verify an exact tag commit before packaging. Verification
+# jobs are read-only, pass no repository secrets, and pin every action.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  scoped-gate:
+    name: Scoped gate
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: windows-2025
+    steps:
+      - name: Check out the event merge commit with full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.5.0'
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: '11.1.3'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Chromium comes before the gate so Playwright routes it selects can run.
+      - name: Install Chromium for Playwright
+        run: pnpm exec playwright install chromium
+
+      - name: Run scoped gate against the PR base
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: pnpm check:changed --base $env:PR_BASE_SHA
+
+  full-checks:
+    name: Full checks
+    runs-on: windows-2025
+    steps:
+      - name: Check out the event commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.5.0'
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: '11.1.3'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium for Playwright
+        run: pnpm exec playwright install chromium
+
+      - name: Typecheck
+        run: pnpm check
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Frontend build
+        run: pnpm build
+
+      - name: End-to-end tests
+        run: pnpm test:e2e

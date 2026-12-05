@@ -11,4 +11,3 @@ Marrow helps people doing self-directed work set aside time to focus and see whe
 ## Future work
 
 - The concentration screen redesign and the internal refactor of planning dialogs are deferred. [Hub redesign decision](.agents/notes/implemented/architecture/2026-11-12-composable-hub-and-single-window.md)
-- Integrate changed-file verification into CI after the local check is in use. [Documentation redesign issue](https://github.com/marcosguimaraest/marrow/issues/1)
