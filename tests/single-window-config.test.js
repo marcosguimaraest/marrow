@@ -20,6 +20,5 @@ describe('single-window desktop configuration', () => {
     expect(native).toContain('get_webview_window("main")');
     expect(native).toContain('set_focus()');
     expect(native).toContain('app.exit(0)');
-    expect(native).not.toMatch(/widget/i);
   });
 });

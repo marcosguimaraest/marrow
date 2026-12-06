@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { sessionStore, dailyStatsStore, windowStore, categoryStore, goalStore, milestoneStore, audioService } from '../stores';
+  import { sessionStore, dailyStatsStore, windowStore, categoryStore, goalStore, milestoneStore, audioService, taskbarWidgetPreferencesStore } from '../stores';
   import { formatDurationMinutesSeconds } from '../domain/daily-stats';
   import { calculateGoalRemainingMin, type Goal, type GoalWithProgress } from '../domain/goal';
   import type { Category } from '../domain/category';
@@ -393,6 +393,8 @@
         {mission}
         {shieldEnabled}
         {isMuted}
+        runningColor={$taskbarWidgetPreferencesStore.runningColor}
+        idleColor={$taskbarWidgetPreferencesStore.idleColor}
         onSelectCategory={id => { if (!selectedTarget) categoryStore.selectCategory(id); }}
         onDurationChange={setDuration}
         onMissionChange={value => mission = value}
@@ -402,6 +404,10 @@
         onDeactivateCategory={deactivateCategory}
         onToggleAudio={toggleAudio}
         onTestAudio={() => audioService.playHonk()}
+        onRunningColorChange={color => taskbarWidgetPreferencesStore.setRunningColor(color)}
+        onIdleColorChange={color => taskbarWidgetPreferencesStore.setIdleColor(color)}
+        onResetRunningColor={() => taskbarWidgetPreferencesStore.resetRunningColor()}
+        onResetIdleColor={() => taskbarWidgetPreferencesStore.resetIdleColor()}
       />
     {:else}
       <DailyOverview

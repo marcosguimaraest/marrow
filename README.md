@@ -5,6 +5,7 @@ Marrow is a personal focus timer and time ledger for Windows. Plan focus blocks 
 ## What ships
 
 - Start a focus block with **INICIAR FOCO** or the Hub clock. The clock pauses and resumes focus in the Hub. **VOLTAR AO FOCO** opens the concentration view, which also offers timed pauses. Both views control the same session. [Hub](docs/specs/hub.md) · [Timer](docs/specs/timer.md) · [Window behavior](docs/specs/widget-pip.md)
+- Minimize Marrow to see the 🪿 focus widget and synchronized pulse on visible Windows taskbars. Select a widget to restore Marrow, or use **AJUSTES** to customize the running and idle pulse colors. [Taskbar widget](docs/specs/widget-pip.md#minimized-taskbar-widget)
 - Organize focus with work categories, recurring or one-day goals, and multi-day cycle goals. Use goals on their own or link them to milestones. Choosing a goal as the focus target sets the category and block length. [Goals](docs/specs/goals.md) · [Milestones](docs/specs/milestones.md) · [Categories](docs/specs/categories.md)
 - Review focus by category and recover an interrupted block from **HISTÓRICO** on the same local day. Marrow saves focus records to SQLite on the desktop and requests a Windows notification when a timer expires. The interface requests fonts and icons from Fontshare and Google Fonts. [Sessions and local storage](docs/specs/sessions.md) · [Architecture](docs/architecture.md)
 
