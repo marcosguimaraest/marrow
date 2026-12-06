@@ -14,6 +14,7 @@
   import { categoryFixtures, goalFixture, milestoneFixture } from '../hub/hub.fixtures';
   import type { GoalFilter, MilestoneFilter, PlanningTab } from '../hub/types';
   import { formatDurationHuman, type GoalColorTheme } from '../../domain/goal';
+  import { DEFAULT_IDLE_COLOR, DEFAULT_RUNNING_COLOR } from '../../domain/taskbar-widget-preferences';
   import { calculateDailyStats, formatDurationMinutesSeconds } from '../../domain/daily-stats';
   import type { Session } from '../../domain/session';
 
@@ -32,6 +33,8 @@
   let selectedCategoryId = $state(categoryFixtures[0].id);
   let mission = $state('Construir um bloco de atenção');
   let shieldEnabled = $state(true);
+  let runningColor = $state<string>(DEFAULT_RUNNING_COLOR);
+  let idleColor = $state<string>(DEFAULT_IDLE_COLOR);
   let activeSession = $state<Session | null>(null);
   let pauseMinutes = $state<number | undefined>(5);
   let sessionSequence = 0;
@@ -167,7 +170,7 @@
     </section>
     <section data-component="FocusSetup" aria-label="FocusSetup" class="sample">
       <h2>FocusSetup</h2>
-      <FocusSetup categories={categoryFixtures} {selectedCategoryId} {durationMin} {mission} {shieldEnabled} {isMuted} onMissionChange={value => { mission = value; }} onDurationChange={value => { if (Number.isFinite(value)) durationMin = Math.max(5, Math.min(180, Math.round(value))); }} onShieldChange={value => { shieldEnabled = value; }} onSelectCategory={id => { selectedCategoryId = id; report(`Categoria simulada: ${id}`); }} onNewCategory={() => report('Nova categoria simulada')} onEditCategory={category => report(`Editar categoria simulada: ${category.name}`)} onDeactivateCategory={category => report(`Desativar categoria simulada: ${category.name}`)} onToggleAudio={toggleAudio} onTestAudio={() => report('Testar áudio simulado')} />
+      <FocusSetup categories={categoryFixtures} {selectedCategoryId} {durationMin} {mission} {shieldEnabled} {isMuted} {runningColor} {idleColor} onMissionChange={value => { mission = value; }} onDurationChange={value => { if (Number.isFinite(value)) durationMin = Math.max(5, Math.min(180, Math.round(value))); }} onShieldChange={value => { shieldEnabled = value; }} onSelectCategory={id => { selectedCategoryId = id; report(`Categoria simulada: ${id}`); }} onNewCategory={() => report('Nova categoria simulada')} onEditCategory={category => report(`Editar categoria simulada: ${category.name}`)} onDeactivateCategory={category => report(`Desativar categoria simulada: ${category.name}`)} onToggleAudio={toggleAudio} onTestAudio={() => report('Testar áudio simulado')} onRunningColorChange={color => { runningColor = color; report(`Cor de foco simulada: ${color}`); }} onIdleColorChange={color => { idleColor = color; report(`Cor pronto simulada: ${color}`); }} onResetRunningColor={() => { runningColor = DEFAULT_RUNNING_COLOR; report('Restaurar cor de foco simulada'); }} onResetIdleColor={() => { idleColor = DEFAULT_IDLE_COLOR; report('Restaurar cor pronto simulada'); }} />
     </section>
     <section data-component="FocusSummary" aria-label="FocusSummary" class="sample">
       <h2>FocusSummary</h2>

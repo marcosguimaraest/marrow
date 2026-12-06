@@ -8,6 +8,7 @@ export interface SessionStoreState {
   isPaused: boolean;
   isCompleted: boolean;
   pauseElapsedSec: number;
+  currentPauseElapsedSec: number;
   pauseRemainingSec: number;
   pauseMode: PauseMode;
 }
@@ -33,6 +34,7 @@ export function createSessionStore(
       isPaused: service.isPaused,
       isCompleted: service.isCompleted,
       pauseElapsedSec: service.pauseElapsedSec,
+      currentPauseElapsedSec: service.currentPauseElapsedSec,
       pauseRemainingSec: service.pauseRemainingSec,
       pauseMode: service.pauseMode,
     };

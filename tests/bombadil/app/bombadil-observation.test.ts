@@ -60,6 +60,7 @@ function sources(): ObservationSources {
       isPaused: false,
       isCompleted: false,
       pauseElapsedSec: 0,
+      currentPauseElapsedSec: 0,
       pauseRemainingSec: 0,
       pauseMode: 'defined',
     }),

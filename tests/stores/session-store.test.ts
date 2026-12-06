@@ -31,7 +31,7 @@ describe('SessionStore', () => {
       notificationService: { notify },
       onSessionCompleted: onCompleted,
       getCurrentDate: () => '2026-10-20',
-      getCurrentISO: () => '2026-10-20T14:15:00.000Z',
+      getCurrentISO: () => new Date().toISOString(),
     });
   });
 
@@ -104,6 +104,39 @@ describe('SessionStore', () => {
 
     store.resumeSession();
     expect(get(store).isPaused).toBe(false);
+  });
+
+  it('exposes the current pause elapsed separately from cumulative pause time', async () => {
+    const store = createSessionStore(service);
+    await store.startSession(params);
+
+    store.pauseSession({ mode: 'arbitrary' });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(get(store)).toMatchObject({ currentPauseElapsedSec: 2, pauseElapsedSec: 2 });
+
+    store.resumeSession();
+    store.pauseSession({ mode: 'arbitrary' });
+    expect(get(store).currentPauseElapsedSec).toBe(0);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(get(store)).toMatchObject({ currentPauseElapsedSec: 3, pauseElapsedSec: 5 });
+  });
+
+  it('catches up the widget pause elapsed on a delayed tick while keeping ledger and countdown ticks', async () => {
+    const store = createSessionStore(service);
+    const session = await store.startSession(params);
+    store.pauseSession({ mode: 'defined', durationMin: 1 });
+
+    vi.setSystemTime(Date.now() + 5000);
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(get(store)).toMatchObject({
+      currentPauseElapsedSec: 6,
+      pauseElapsedSec: 1,
+      pauseRemainingSec: 59,
+      focusRemainingSec: params.plannedDurationSec,
+    });
+    await store.sealStampEarly();
+    expect(await repository.findById(session.id)).toMatchObject({ pauseDurationSec: 1 });
   });
 
   it('seals locally, persists focused time, and awaits the ended callback', async () => {

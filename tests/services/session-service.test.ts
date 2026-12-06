@@ -13,6 +13,7 @@ describe('SessionService (TDD)', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-20T14:15:00.000Z'));
     repository = new InMemorySessionRepository();
     audioService = {
       playHonk: vi.fn(),
@@ -30,12 +31,13 @@ describe('SessionService (TDD)', () => {
       notificationService,
       onSessionCompleted,
       getCurrentDate: () => '2026-10-20',
-      getCurrentISO: () => '2026-10-20T14:15:00.000Z',
+      getCurrentISO: () => new Date().toISOString(),
     });
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it('should start a new session, save to repository, and trigger HONK audio', async () => {
@@ -83,6 +85,50 @@ describe('SessionService (TDD)', () => {
     // Advance 2 seconds
     vi.advanceTimersByTime(2000);
     expect(sessionService.activeSession?.actualFocusSec).toBe(12);
+  });
+
+  it('tracks the current pause elapsed independently from cumulative pause time', async () => {
+    await sessionService.startSession({
+      mission: 'Pausas técnicas',
+      territory: 'TRABALHO_PROFUNDO',
+      plannedDurationSec: 3600,
+    });
+    expect(sessionService.currentPauseElapsedSec).toBe(0);
+
+    sessionService.pauseSession({ mode: 'defined', durationMin: 1 });
+    vi.advanceTimersByTime(5000);
+    expect(sessionService.currentPauseElapsedSec).toBe(5);
+    expect(sessionService.pauseElapsedSec).toBe(5);
+
+    sessionService.resumeSession();
+    vi.advanceTimersByTime(2000);
+    expect(sessionService.currentPauseElapsedSec).toBe(5);
+
+    // A second pause starts the current counter over while the cumulative
+    // pause time keeps growing for the ledger.
+    sessionService.pauseSession({ mode: 'arbitrary' });
+    expect(sessionService.currentPauseElapsedSec).toBe(0);
+    vi.advanceTimersByTime(3000);
+    expect(sessionService.currentPauseElapsedSec).toBe(3);
+    expect(sessionService.pauseElapsedSec).toBe(8);
+  });
+
+  it('keeps counting the current pause elapsed after a timed pause expires', async () => {
+    await sessionService.startSession({
+      mission: 'Pausa longa',
+      territory: 'TRABALHO_PROFUNDO',
+      plannedDurationSec: 3600,
+    });
+
+    sessionService.pauseSession({ mode: 'defined', durationMin: 1 });
+    vi.advanceTimersByTime(60000);
+    expect(sessionService.pauseRemainingSec).toBe(0);
+    expect(sessionService.currentPauseElapsedSec).toBe(60);
+
+    vi.advanceTimersByTime(30000);
+    expect(sessionService.pauseRemainingSec).toBe(0);
+    expect(sessionService.currentPauseElapsedSec).toBe(90);
+    expect(audioService.playPauseAlert).toHaveBeenCalledOnce();
   });
 
   it('should allow sealing a stamp early at any moment', async () => {
@@ -168,7 +214,7 @@ describe('SessionService (TDD)', () => {
     const saved = await repository.findById(session.id);
     expect(saved?.status).toBe('COMPLETED');
     expect(saved?.actualFocusSec).toBe(5);
-    expect(saved?.completedAt).toBe('2026-10-20T14:15:00.000Z');
+    expect(saved?.completedAt).toBe('2026-10-20T14:15:05.000Z');
 
     expect(onSessionCompleted).toHaveBeenCalledTimes(1);
     expect(onSessionCompleted).toHaveBeenCalledWith(expect.objectContaining({

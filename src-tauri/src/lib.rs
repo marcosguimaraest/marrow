@@ -4,7 +4,11 @@ use tauri::{
     Manager,
 };
 
-fn restore_main_window(app: &tauri::AppHandle) {
+mod taskbar;
+
+/// Restore, show, and focus the single `main` window. Shared by the tray, the
+/// single-instance handler, and the taskbar companion's restore click.
+pub(crate) fn restore_main_window(app: &tauri::AppHandle) {
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.unminimize();
         let _ = main.show();
@@ -14,14 +18,16 @@ fn restore_main_window(app: &tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_sql::Builder::default().build())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             restore_main_window(app);
         }))
+        .invoke_handler(taskbar::invoke_handler())
         .setup(|app| {
-            let show_main = MenuItem::with_id(app, "show_main", "Abrir Marrow", true, None::<&str>)?;
+            let show_main =
+                MenuItem::with_id(app, "show_main", "Abrir Marrow", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Sair", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_main, &quit])?;
 
@@ -46,8 +52,21 @@ pub fn run() {
                 })
                 .build(app)?;
 
+            // The companion surface lives on a worker thread; the command only
+            // forwards sanitized state to it.
+            app.manage(taskbar::Controller::start(app.handle().clone()));
+
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application");
+
+    app.run(|handle, event| {
+        if let tauri::RunEvent::Exit = event {
+            // Release the worker's windows and handles before the process ends.
+            if let Some(controller) = handle.try_state::<taskbar::Controller>() {
+                controller.shutdown();
+            }
+        }
+    });
 }

@@ -39,4 +39,27 @@ describe('FocusSetup (pure controlled setup)', () => {
     expect(target.textContent).toContain('TEMPO RESTANTE FIXO');
     unmount(component);
   });
+
+  it('emits taskbar pulse color changes and per-color resets', () => {
+    const target = document.createElement('div');
+    const callbacks = { onRunningColorChange: vi.fn(), onIdleColorChange: vi.fn(), onResetRunningColor: vi.fn(), onResetIdleColor: vi.fn() };
+    const component = mount(FocusSetup, { target, props: { runningColor: '#13542e', idleColor: '#c04b12', ...callbacks } });
+
+    const running = target.querySelector<HTMLInputElement>('[data-running-color]')!;
+    expect(running.value).toBe('#13542e');
+    running.value = '#112233'; running.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(callbacks.onRunningColorChange).toHaveBeenCalledWith('#112233');
+
+    const idle = target.querySelector<HTMLInputElement>('[data-idle-color]')!;
+    expect(idle.value).toBe('#c04b12');
+    idle.value = '#445566'; idle.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(callbacks.onIdleColorChange).toHaveBeenCalledWith('#445566');
+
+    target.querySelector<HTMLButtonElement>('[data-reset-running-color]')!.click();
+    target.querySelector<HTMLButtonElement>('[data-reset-idle-color]')!.click();
+    expect(callbacks.onResetRunningColor).toHaveBeenCalledOnce();
+    expect(callbacks.onResetIdleColor).toHaveBeenCalledOnce();
+
+    unmount(component);
+  });
 });

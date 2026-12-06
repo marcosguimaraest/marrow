@@ -15,6 +15,8 @@ import { createGoalStore } from '../../src/stores/goal-store';
 import { createMilestoneStore } from '../../src/stores/milestone-store';
 import { createDailyStatsStore } from '../../src/stores/daily-stats-store';
 import { createWindowStore } from '../../src/stores/window-store';
+import { createTaskbarWidgetPreferencesStore } from '../../src/stores/taskbar-widget-preferences-store';
+import { InMemoryTaskbarWidgetPreferences } from '../../src/infra/local-storage-taskbar-widget-preferences';
 import { getLocalDateString } from '../../src/domain/date-utils';
 
 const binding = vi.hoisted(() => ({ current: null as unknown as ReturnType<typeof createHarness> }));
@@ -26,6 +28,7 @@ vi.mock('../../src/stores', () => ({
   get dailyStatsStore() { return binding.current.dailyStatsStore; },
   get windowStore() { return binding.current.windowStore; },
   get audioService() { return binding.current.audioService; },
+  get taskbarWidgetPreferencesStore() { return binding.current.taskbarWidgetPreferencesStore; },
 }));
 
 function createHarness() {
@@ -42,7 +45,8 @@ function createHarness() {
   const service = new SessionService({ repository: sessions, audioService, notificationService: { notify: vi.fn() }, onSessionCompleted: refresh });
   const sessionStore = createSessionStore(service, refresh);
   const windowStore = createWindowStore({ toExpandedMode: vi.fn(), minimize: vi.fn() });
-  return { sessions, categories, goals, milestones, audioService, dailyStatsStore, categoryStore, goalStore, milestoneStore, sessionStore, windowStore, service };
+  const taskbarWidgetPreferencesStore = createTaskbarWidgetPreferencesStore(new InMemoryTaskbarWidgetPreferences());
+  return { sessions, categories, goals, milestones, audioService, dailyStatsStore, categoryStore, goalStore, milestoneStore, sessionStore, windowStore, service, taskbarWidgetPreferencesStore };
 }
 
 describe('ExpandedHubView assembly with real stores and repositories', () => {
@@ -545,6 +549,24 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
     await click('Interromper Sessão');
     expect(harness.service.activeSession).toBeNull();
     expect((await harness.sessions.findById(id))?.status).toBe('INTERRUPTED');
+  });
+
+  it('lets AJUSTES set and reset each taskbar pulse color independently', async () => {
+    await render(); await click('AJUSTES');
+    const running = target.querySelector<HTMLInputElement>('[data-running-color]')!;
+    const idle = target.querySelector<HTMLInputElement>('[data-idle-color]')!;
+    expect(running.value).toBe('#13542e');
+    expect(idle.value).toBe('#c04b12');
+    running.value = '#112233'; running.dispatchEvent(new Event('input', { bubbles: true })); await settle();
+    expect(harness.taskbarWidgetPreferencesStore.getSnapshot().runningColor).toBe('#112233');
+    expect(harness.taskbarWidgetPreferencesStore.getSnapshot().idleColor).toBe('#c04b12');
+    idle.value = '#445566'; idle.dispatchEvent(new Event('input', { bubbles: true })); await settle();
+    expect(harness.taskbarWidgetPreferencesStore.getSnapshot().idleColor).toBe('#445566');
+    button('RESTAURAR FOCO').click(); await settle();
+    expect(harness.taskbarWidgetPreferencesStore.getSnapshot().runningColor).toBe('#13542e');
+    expect(harness.taskbarWidgetPreferencesStore.getSnapshot().idleColor).toBe('#445566');
+    button('RESTAURAR PRONTO').click(); await settle();
+    expect(harness.taskbarWidgetPreferencesStore.getSnapshot().idleColor).toBe('#c04b12');
   });
 
   it('protects default and linked categories, then creates, edits and deactivates an unlinked category', async () => {

@@ -37,6 +37,10 @@ export class SessionService {
   private _pauseMode: PauseMode = 'defined';
   private _pauseElapsedSec: number = 0;
   private _pauseRemainingSec: number = 0;
+  // The widget reads elapsed time from the current pause's start even if
+  // callbacks were delayed. The ledger and in-app countdown count ticks.
+  private _pauseStartedAtMs: number | null = null;
+  private _lastPauseElapsedSec: number = 0;
   private _pauseIntervalId: ReturnType<typeof setInterval> | null = null;
 
   private _isCompleted: boolean = false;
@@ -71,6 +75,12 @@ export class SessionService {
 
   get pauseElapsedSec(): number {
     return this._pauseElapsedSec;
+  }
+
+  get currentPauseElapsedSec(): number {
+    if (this._pauseStartedAtMs === null) return this._lastPauseElapsedSec;
+    const elapsedMs = Date.parse(this.getCurrentISO()) - this._pauseStartedAtMs;
+    return elapsedMs > 0 ? Math.floor(elapsedMs / 1000) : 0;
   }
 
   get pauseRemainingSec(): number {
@@ -120,6 +130,7 @@ export class SessionService {
     this._isCompleted = false;
     this._pauseElapsedSec = 0;
     this._pauseRemainingSec = 0;
+    this._lastPauseElapsedSec = 0;
 
     if (session.shieldEnabled) {
       this.audioService.playHonk();
@@ -148,6 +159,7 @@ export class SessionService {
 
     this._isPaused = true;
     this._pauseMode = params.mode;
+    this._pauseStartedAtMs = Date.parse(this.getCurrentISO());
     this._focusTimer?.pause();
 
     if (params.mode === 'defined') {
@@ -260,6 +272,7 @@ export class SessionService {
     this._activeSession = resumedSession;
     this._isPaused = false;
     this._isCompleted = false;
+    this._lastPauseElapsedSec = 0;
 
     this._focusTimer = new TimerEngine({
       durationSec: remainingFocus,
@@ -317,6 +330,10 @@ export class SessionService {
     if (this._pauseIntervalId !== null) {
       clearInterval(this._pauseIntervalId);
       this._pauseIntervalId = null;
+    }
+    if (this._pauseStartedAtMs !== null) {
+      this._lastPauseElapsedSec = this.currentPauseElapsedSec;
+      this._pauseStartedAtMs = null;
     }
   }
 }
