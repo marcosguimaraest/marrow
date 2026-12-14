@@ -10,7 +10,8 @@ Follow the [repository workflow](../AGENTS.md) for approval, review, and verific
 | [PRODUCT.md](../PRODUCT.md) | Product direction, commitments, and clearly labeled future work. |
 | [Architecture](architecture.md) | The current runtime, boundaries, and implementation entry points. |
 | [Domain specs](architecture.md#domain-contracts) | The guarantees, invariants, lifecycle rules, and compatibility behavior for each domain. |
-| [DESIGN.md](../DESIGN.md) | The design system, including tokens and rules for visual decisions. |
+| [UI styleguide](STYLEGUIDE.md) | Required visual and interaction rules, with topic guides and rendered examples. |
+| [DESIGN.md](../DESIGN.md) | Canonical design token values consumed by the frontend build. |
 | [Testing guide](testing.md) | Suite ownership, focused commands, and the evidence each environment can provide. |
 | [Package index](../packages/README.md) | Repository-owned packages and links to their operating guides. |
 | [Agent Notes](../.agents/notes/README.md) | Consequential proposals and the durable rationale, alternatives, and consequences of decisions. |

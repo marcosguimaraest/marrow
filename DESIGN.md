@@ -168,6 +168,9 @@ spacing:
 ---
 
 # MARROW — Neo-Brutalism Pure Design System
+
+The YAML frontmatter is the canonical token source for Tailwind and PostCSS. Start UI work with the [Marrow UI styleguide](docs/STYLEGUIDE.md) for layout, component, interaction, and review rules.
+
 > *"Sua atenção é o osso. Não entregue aos algoritmos."*  
 > **Gerenciador de tempo consciente e anti-distração para jovens adultos (18-30 anos) atraídos pela nostalgia gamer e cultura visual brutalista que valorizam autenticidade e postura de contracultura.**
 
