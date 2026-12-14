@@ -1,16 +1,20 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
 
-  interface Props { title: string; suspended?: boolean; onClose?: () => void; children?: Snippet }
-  let { title, suspended = false, onClose, children }: Props = $props();
+  interface Props { title: string; suspended?: boolean; onClose?: () => void; restoreFocus?: () => void; children?: Snippet }
+  let { title, suspended = false, onClose, restoreFocus, children }: Props = $props();
   let panel: HTMLElement;
   const instanceId = $props.id();
   const titleId = `${instanceId}-title`;
 
   onMount(() => {
     const previous = document.activeElement;
+    const restore = restoreFocus;
     if (!suspended) panel.querySelector<HTMLButtonElement>('button')?.focus();
-    return () => { if (previous instanceof HTMLElement && previous.isConnected) previous.focus(); };
+    return () => {
+      if (restore) restore();
+      else if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
   });
 
   function handleKeydown(event: KeyboardEvent) {

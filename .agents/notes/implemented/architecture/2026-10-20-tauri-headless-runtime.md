@@ -8,7 +8,7 @@ Marrow needs a small Windows desktop shell with native notifications. The owner 
 
 ## Decision
 
-Tauri 2 supplies the Windows webview and native integrations. Vite, Svelte with TypeScript, and thin stores present state from domain and application services. The timer, session lifecycle, and notification decisions stay in headless modules. Native expiry notifications use the Tauri notification plugin; Web Audio synthesizes cues in the webview. The [single-window redesign](2026-11-12-composable-hub-and-single-window.md) supersedes only the original window-mode clause. The [background session decision](2026-10-30-background-session-navigation.md) preserves the lifetime of the session across views. [Architecture](../../../../docs/architecture.md) · [Notification adapter](../../../../src/infra/tauri-notification-adapter.ts)
+Tauri 2 supplies the Windows webview and native integrations. Vite, Svelte with TypeScript, and thin stores present state from domain and application services. The timer, session lifecycle, and notification decisions stay in headless modules. Native expiry notifications use the Tauri notification plugin, and Web Audio synthesizes cues in the webview. The [single-window redesign](2026-11-12-composable-hub-and-single-window.md) supersedes only the original window-mode clause. The [background session decision](2026-10-30-background-session-navigation.md) keeps the session lifetime independent of navigation. [Architecture](../../../../docs/architecture.md) · [Notification adapter](../../../../src/infra/tauri-notification-adapter.ts)
 
 ## Alternatives considered
 

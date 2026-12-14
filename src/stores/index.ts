@@ -9,7 +9,6 @@ import { TauriTaskbarWidgetAdapter } from '../infra/tauri-taskbar-widget-adapter
 import { LocalStorageTaskbarWidgetPreferences } from '../infra/local-storage-taskbar-widget-preferences';
 import { SessionService } from '../services/session-service';
 import { createSessionStore } from './session-store';
-import { createWindowStore } from './window-store';
 import { createDailyStatsStore } from './daily-stats-store';
 import { createCategoryStore } from './category-store';
 import { createGoalStore } from './goal-store';
@@ -25,13 +24,12 @@ export const milestoneRepository = new SqliteMilestoneRepository(goalRepository,
 export const audioService = new WebAudioService();
 export const notificationService = new TauriNotificationAdapter();
 export const windowManager = new TauriWindowManager();
-export const windowStore = createWindowStore(windowManager);
 
 const handleSessionEnd = async () => {
   await dailyStatsStore.refresh();
   await goalStore.refresh();
   await milestoneStore.refresh();
-  await windowStore.toHub();
+  await windowManager.toExpandedMode();
 };
 
 export const sessionService = new SessionService({

@@ -3,9 +3,11 @@
   interface Props {
     shieldEnabled?: boolean;
     version?: string;
-    startLabel?: string;
+    actionLabel?: string | null;
+    actionIcon?: string;
     disabled?: boolean;
-    onStartFocus?: () => void;
+    showStartShortcut?: boolean;
+    onAction?: (event: MouseEvent) => void;
     onOpenStats?: () => void;
     onNavigate?: (route: string) => void;
   }
@@ -13,9 +15,11 @@
   let {
     shieldEnabled = true,
     version = `v${packageVersion}`,
-    startLabel = 'INICIAR FOCO',
+    actionLabel = 'INICIAR FOCO',
+    actionIcon = 'arrow_forward',
     disabled = false,
-    onStartFocus,
+    showStartShortcut = true,
+    onAction,
     onOpenStats,
     onNavigate,
   }: Props = $props();
@@ -33,21 +37,22 @@
   <div class="flex flex-col gap-3">
     <!-- Action Cluster -->
     <div class="flex flex-wrap items-center gap-3">
-      <button
-        type="button"
-        class="group btn-press flex items-center justify-center gap-3 bg-forest-dark text-on-primary px-6 py-3.5 rounded-marrow border border-ink-black shadow-brutal-sm hover:bg-forest-container transition-all cursor-pointer"
-        onclick={(event) => {
-          // Ignore the trailing clicks of a multi-click pointer sequence so a
-          // double click starts one block instead of also opening concentration.
-          if (event.detail > 1) return;
-          onStartFocus?.();
-        }}
-        {disabled}
-        aria-label={startLabel}
-      >
-        <span class="font-label-lg text-label-lg uppercase tracking-wider text-on-primary font-bold">{startLabel}</span>
-        <span class="material-symbols-outlined text-xl transition-transform group-hover:translate-x-1">arrow_forward</span>
-      </button>
+      {#if actionLabel}
+        <button
+          type="button"
+          class="group btn-press flex items-center justify-center gap-3 bg-forest-dark text-on-primary px-6 py-3.5 rounded-marrow border border-ink-black shadow-brutal-sm hover:bg-forest-container transition-all cursor-pointer"
+          onclick={(event) => {
+            // A trailing click must not activate the action shown after start.
+            if (event.detail > 1) return;
+            onAction?.(event);
+          }}
+          {disabled}
+          aria-label={actionLabel}
+        >
+          <span class="font-label-lg text-label-lg uppercase tracking-wider text-on-primary font-bold">{actionLabel}</span>
+          <span aria-hidden="true" class="material-symbols-outlined text-xl transition-transform group-hover:translate-x-1 motion-reduce:transition-none motion-reduce:group-hover:translate-x-0">{actionIcon}</span>
+        </button>
+      {/if}
 
       <button
         type="button"
@@ -72,10 +77,12 @@
       {/each}
     </nav>
 
-    <div class="flex items-center gap-2 pt-0.5">
-      <span class="font-label-sm text-label-sm bg-surface-container px-2 py-0.5 rounded-marrow border border-ink-black shadow-brutal-sm text-ink-black font-bold">ESPAÇO</span>
-      <span class="font-body-sm text-body-sm text-on-surface-variant font-medium">Iniciar foco rápido</span>
-    </div>
+    {#if showStartShortcut}
+      <div class="flex items-center gap-2 pt-0.5">
+        <span class="font-label-sm text-label-sm bg-surface-container px-2 py-0.5 rounded-marrow border border-ink-black shadow-brutal-sm text-ink-black font-bold">ESPAÇO</span>
+        <span class="font-body-sm text-body-sm text-on-surface-variant font-medium">Iniciar foco rápido</span>
+      </div>
+    {/if}
   </div>
 
   <!-- Bottom-Right: System Status & Shield -->
@@ -93,3 +100,9 @@
     </div>
   </div>
 </footer>
+
+<style>
+  @media (prefers-reduced-motion: reduce) {
+    button.group:active { transform: none; }
+  }
+</style>

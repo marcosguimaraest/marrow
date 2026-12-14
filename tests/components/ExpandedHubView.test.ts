@@ -14,7 +14,6 @@ import { createCategoryStore } from '../../src/stores/category-store';
 import { createGoalStore } from '../../src/stores/goal-store';
 import { createMilestoneStore } from '../../src/stores/milestone-store';
 import { createDailyStatsStore } from '../../src/stores/daily-stats-store';
-import { createWindowStore } from '../../src/stores/window-store';
 import { createTaskbarWidgetPreferencesStore } from '../../src/stores/taskbar-widget-preferences-store';
 import { InMemoryTaskbarWidgetPreferences } from '../../src/infra/local-storage-taskbar-widget-preferences';
 import { getLocalDateString } from '../../src/domain/date-utils';
@@ -26,7 +25,6 @@ vi.mock('../../src/stores', () => ({
   get goalStore() { return binding.current.goalStore; },
   get milestoneStore() { return binding.current.milestoneStore; },
   get dailyStatsStore() { return binding.current.dailyStatsStore; },
-  get windowStore() { return binding.current.windowStore; },
   get audioService() { return binding.current.audioService; },
   get taskbarWidgetPreferencesStore() { return binding.current.taskbarWidgetPreferencesStore; },
 }));
@@ -44,9 +42,8 @@ function createHarness() {
   const refresh = async () => { await dailyStatsStore.refresh(); await goalStore.refresh(); await milestoneStore.refresh(); };
   const service = new SessionService({ repository: sessions, audioService, notificationService: { notify: vi.fn() }, onSessionCompleted: refresh });
   const sessionStore = createSessionStore(service, refresh);
-  const windowStore = createWindowStore({ toExpandedMode: vi.fn(), minimize: vi.fn() });
   const taskbarWidgetPreferencesStore = createTaskbarWidgetPreferencesStore(new InMemoryTaskbarWidgetPreferences());
-  return { sessions, categories, goals, milestones, audioService, dailyStatsStore, categoryStore, goalStore, milestoneStore, sessionStore, windowStore, service, taskbarWidgetPreferencesStore };
+  return { sessions, categories, goals, milestones, audioService, dailyStatsStore, categoryStore, goalStore, milestoneStore, sessionStore, service, taskbarWidgetPreferencesStore };
 }
 
 describe('ExpandedHubView assembly with real stores and repositories', () => {
@@ -157,7 +154,6 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
     expect(drawerIsOpen()).toBe(true);
     if (trigger === 'click') await click('INICIAR FOCO (50 MIN)'); else { space(); await settle(); }
     expect(harness.service.activeSession).toMatchObject({ goalId: 'target', categoryId: 'cat_study', plannedDurationSec: 3000 });
-    expect(get(harness.windowStore)).toBe('HUB');
     expect(target.querySelector('[data-testid="timer-display"]')?.textContent).toContain('50:00');
     expectDrawerClosed();
     expect((await harness.sessions.findAll())).toHaveLength(2);
@@ -172,11 +168,10 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
     await click('CICLOS');
     expect(drawerIsOpen()).toBe(true);
     await click('INICIAR FOCO');
-    expect(get(harness.windowStore)).toBe('HUB');
     expect(harness.service.activeSession).toMatchObject({ mission: 'Ler o capítulo', categoryId: 'cat_study', plannedDurationSec: 2700, shieldEnabled: true });
     expect(target.querySelector('[data-testid="timer-display"]')?.textContent).toContain('45:00');
     expectDrawerClosed();
-    expect(button('VOLTAR AO FOCO')).toBeDefined();
+    expect(button('PAUSA TEMPORIZADA')).toBeDefined();
     expect((await harness.sessions.findAll())).toHaveLength(2);
   });
 
@@ -186,10 +181,9 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
     await settle();
     expectDrawerClosed();
     await click('INICIAR FOCO (50 MIN)');
-    expect(get(harness.windowStore)).toBe('HUB');
     expect(harness.service.activeSession).toMatchObject({ goalId: 'target', plannedDurationSec: 3000 });
     expectDrawerClosed();
-    expect(button('VOLTAR AO FOCO')).toBeDefined();
+    expect(button('PAUSA TEMPORIZADA')).toBeDefined();
   });
 
   it('resumes an interrupted history session on the hub and closes the history panel', async () => {
@@ -197,7 +191,6 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
     await render(); await click('HISTÓRICO');
     expect(target.querySelector('[role="dialog"]')?.textContent).toContain('HISTÓRICO DE HOJE');
     await click('Retomar: Continuar leitura');
-    expect(get(harness.windowStore)).toBe('HUB');
     expect(target.querySelector('[role="dialog"]')).toBeNull();
     expect(harness.service.activeSession?.id).toBe('interrupted');
     expect(target.querySelector('[data-testid="timer-display"]')?.textContent).toContain('13:00');
@@ -227,7 +220,6 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
     await click('INICIAR FOCO');
     expect(harness.service.activeSession?.mission).toBe('Escrever proposta');
     expectDrawerClosed();
-    expect(get(harness.windowStore)).toBe('HUB');
   });
 
   it('creates only one session when the start action is activated repeatedly while pending', async () => {
@@ -237,15 +229,47 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
     await settle();
     expect(harness.service.activeSession).not.toBeNull();
     expect((await harness.sessions.findAll())).toHaveLength(2);
-    expect(get(harness.windowStore)).toBe('HUB');
   });
 
-  it('keeps explicit concentration navigation available from the hub footer', async () => {
+  it('starts a timed pause in the Hub and waits for manual resumption after its alert', async () => {
+    const alert = vi.spyOn(harness.audioService, 'playPauseAlert');
     await render(); await click('INICIAR FOCO');
-    expect(get(harness.windowStore)).toBe('HUB');
-    await click('VOLTAR AO FOCO');
-    expect(get(harness.windowStore)).toBe('ACTIVE_SESSION');
-    expect(harness.service.activeSession).not.toBeNull();
+    const id = harness.service.activeSession!.id;
+    await click('PAUSA TEMPORIZADA');
+    await click('+5m Café');
+    expect(target.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(button('Retomar foco'));
+    expect(harness.sessionStore.getSnapshot()).toMatchObject({
+      activeSession: { id }, isPaused: true, pauseRemainingSec: 300, focusRemainingSec: 2700,
+    });
+    vi.advanceTimersByTime(300_000); await settle();
+    expect(alert).toHaveBeenCalledOnce();
+    expect(harness.sessionStore.getSnapshot()).toMatchObject({ isPaused: true, pauseRemainingSec: 0, focusRemainingSec: 2700 });
+    await click('Retomar foco');
+    expect(harness.sessionStore.getSnapshot()).toMatchObject({ activeSession: { id }, isPaused: false });
+  });
+
+  it('closes timed pause at zero even while the completed session record is being saved', async () => {
+    await harness.sessions.save({ ...(await harness.sessions.findById('past'))!, id: 'interrupted', mission: 'Retomar leitura', status: 'INTERRUPTED', actualFocusSec: 590 });
+    await render(); await click('HISTÓRICO'); await click('Retomar: Retomar leitura');
+    await click('PAUSA TEMPORIZADA');
+    const update = harness.sessions.update.bind(harness.sessions);
+    let finishSave!: () => void;
+    vi.spyOn(harness.sessions, 'update').mockImplementationOnce(async session => {
+      await new Promise<void>(resolve => { finishSave = resolve; });
+      await update(session);
+    });
+    vi.advanceTimersByTime(10_000); await settle();
+    expect(finishSave).toBeTypeOf('function');
+    try {
+      expect(harness.sessionStore.getSnapshot()).toMatchObject({ activeSession: { id: 'interrupted' }, focusRemainingSec: 0 });
+      expect(target.querySelector('[role="dialog"]')).toBeNull();
+      expect(document.activeElement).toBe(button('Pausar foco'));
+    } finally {
+      finishSave();
+      await settle();
+    }
+    expect((await harness.sessions.findById('interrupted'))?.status).toBe('COMPLETED');
   });
 
   it('starts, pauses and resumes focus from the clock face without leaving the hub', async () => {
@@ -253,16 +277,13 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
     expect(target.querySelector<HTMLButtonElement>('button[aria-label="Iniciar foco"]')).not.toBeNull();
     await click('Iniciar foco');
     expect(harness.service.activeSession).not.toBeNull();
-    expect(get(harness.windowStore)).toBe('HUB');
     expect(target.querySelector('[data-testid="timer-display"]')?.textContent).toContain('45:00');
     await click('Pausar foco');
     expect(harness.service.isPaused).toBe(true);
     expect(harness.service.pauseMode).toBe('arbitrary');
-    expect(get(harness.windowStore)).toBe('HUB');
     expect(target.textContent).toContain('EM PAUSA');
     await click('Retomar foco');
     expect(harness.service.isPaused).toBe(false);
-    expect(get(harness.windowStore)).toBe('HUB');
     expect(target.textContent).toContain('FOCO ATIVO');
     expect((await harness.sessions.findAll())).toHaveLength(2);
   });
@@ -304,20 +325,16 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
     clock.click(); await settle();
     expect(harness.service.activeSession).not.toBeNull();
     expect((await harness.sessions.findAll())).toHaveLength(2);
-    expect(get(harness.windowStore)).toBe('HUB');
     const pause = button('Pausar foco');
     space(pause); await settle();
     expect(harness.service.isPaused).toBe(false);
-    expect(get(harness.windowStore)).toBe('HUB');
     pause.click(); await settle();
     expect(harness.service.isPaused).toBe(true);
-    expect(get(harness.windowStore)).toBe('HUB');
     const resume = button('Retomar foco');
     space(resume); await settle();
     expect(harness.service.isPaused).toBe(true);
     resume.click(); await settle();
     expect(harness.service.isPaused).toBe(false);
-    expect(get(harness.windowStore)).toBe('HUB');
     expect((await harness.sessions.findAll())).toHaveLength(2);
   });
 
@@ -333,7 +350,6 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
     expect(drawerIsOpen()).toBe(true);
     await click('Retomar foco');
     expect(drawerIsOpen()).toBe(true);
-    expect(get(harness.windowStore)).toBe('HUB');
   });
 
   it('reactively updates a target duration and unlink restores free category and 45 minutes', async () => {
@@ -420,12 +436,10 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
     expect(card.querySelector('[data-goal-id="historical"]')?.textContent).toContain('NÃO INICIADA');
   });
 
-  it('returns to an existing active session without starting another timer and preserves pause, resume and finish', async () => {
+  it('ignores global Space during an active block and preserves pause, resume and finish', async () => {
     await render();
     space(); await settle();
     const id = harness.service.activeSession!.id;
-    await harness.windowStore.toHub();
-    await click('VOLTAR AO FOCO');
     space(); await settle();
     expect(harness.service.activeSession!.id).toBe(id);
     expect((await harness.sessions.findAll())).toHaveLength(2);
@@ -510,7 +524,6 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
     await click('Fechar painel'); await click('HISTÓRICO');
     await click('Retomar: Continuar leitura');
     expect(harness.service.activeSession?.id).toBe('interrupted');
-    expect(get(harness.windowStore)).toBe('HUB');
     await click('AJUSTES');
     expect(target.querySelector('[id$="-focus-mission"]')).not.toBeNull();
     await click('Fechar painel');
@@ -546,9 +559,13 @@ describe('ExpandedHubView assembly with real stores and repositories', () => {
     await click('INTERROMPER'); space(); await settle();
     expect(harness.service.activeSession).not.toBeNull();
     const id = harness.service.activeSession!.id;
+    const reason = target.querySelector<HTMLInputElement>('#interrupt-reason-input')!;
+    expect(document.activeElement).toBe(reason);
+    reason.value = 'Reunião urgente';
+    reason.dispatchEvent(new Event('input', { bubbles: true }));
     await click('Interromper Sessão');
     expect(harness.service.activeSession).toBeNull();
-    expect((await harness.sessions.findById(id))?.status).toBe('INTERRUPTED');
+    expect(await harness.sessions.findById(id)).toMatchObject({ status: 'INTERRUPTED', notes: 'Reunião urgente' });
   });
 
   it('lets AJUSTES set and reset each taskbar pulse color independently', async () => {

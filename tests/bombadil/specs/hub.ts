@@ -8,6 +8,7 @@ export { browserHasNoUnexpectedErrors, harnessInstalls } from './browser.ts';
 const settings = 'AJUSTES DO BLOCO';
 const history = 'HISTÓRICO DE HOJE';
 const stats = 'ESTATÍSTICAS DO DIA';
+const timedPause = 'PAUSA TEMPORIZADA';
 const category = 'NOVA CATEGORIA';
 const newGoal = 'NOVA META';
 const newMilestone = 'NOVO MARCO';
@@ -89,8 +90,10 @@ const surface = extract(({ document, window, lastAction }) => {
     fontsReady: document.fonts.status === 'loaded',
     drawerSettled: drawerSettled(document),
     active: snapshot.session.activeSession?.id ?? null,
+    paused: snapshot.session.isPaused,
     recordCount: snapshot.persistedSessions.length,
-    view: snapshot.view,
+    hub: Boolean(frame),
+    timedPause: Boolean(dialog(document, timedPause)),
     expanded: toggle?.getAttribute('aria-expanded') === 'true',
     drawerInert: drawer?.hasAttribute('inert') ?? false,
     drawerHidden: drawer?.getAttribute('aria-hidden') === 'true',
@@ -178,7 +181,7 @@ const press = (code: number) => () => [key(code)];
 const escape = press(27);
 const tabKey = press(9);
 const space = press(32);
-const unchangedSession = (state: Surface, before: Surface) => state.view === 'HUB'
+const unchangedSession = (state: Surface, before: Surface) => state.hub
   && state.active === null && state.recordCount === before.recordCount;
 
 function closeEnough(a: (number[] | null)[], b: (number[] | null)[]) {
@@ -340,8 +343,13 @@ const steps: HubStep[] = [
     check: unchangedSession },
   closePanel('close-settings-after-space', 'AJUSTES', offer('closePanel')),
   { name: 'focus-noninteractive-hub-surface', offers: offer('outside'), settled: (state) => state.focusBody },
-  { name: 'idle-space-starts-exactly-one-session', offers: space, settled: (state) => state.view === 'HUB' && Boolean(state.active),
+  { name: 'idle-space-starts-exactly-one-session', offers: space, settled: (state) => state.hub && Boolean(state.active),
     check: (state, before) => Boolean(state.active) && state.recordCount === before.recordCount + 1 },
+  {
+    name: 'running-space-leaves-session-running', offers: space, settled: () => true,
+    check: (state, before) => state.hub && state.focusBody && state.active === before.active
+      && !state.paused && !state.timedPause && state.recordCount === before.recordCount,
+  },
 ];
 
 export const { targetedActions, settledTransitionsHold } = scenario('hub', () => steps, surface);

@@ -48,6 +48,7 @@
         <p class="text-sm font-medium text-ink-black leading-relaxed whitespace-pre-line">
           {message}
         </p>
+        <slot />
       </div>
 
       <!-- Actions -->

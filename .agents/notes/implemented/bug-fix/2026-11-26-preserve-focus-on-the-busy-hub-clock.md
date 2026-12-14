@@ -4,7 +4,7 @@ Status: implemented
 
 ## Problem
 
-Pressing Enter on the clock starts a block. While persistence is pending, turning that clock into a natively disabled button could move focus to the page. The next Space could then invoke the window shortcut and open concentration instead of pausing on the clock.
+Pressing Enter on the clock starts a block. While persistence is pending, turning that clock into a natively disabled button could move focus to the page. The next Space press would then miss the clock's pause action.
 
 ## Decision
 

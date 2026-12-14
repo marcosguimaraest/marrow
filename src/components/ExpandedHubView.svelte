@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { sessionStore, dailyStatsStore, windowStore, categoryStore, goalStore, milestoneStore, audioService, taskbarWidgetPreferencesStore } from '../stores';
+  import { sessionStore, dailyStatsStore, categoryStore, goalStore, milestoneStore, audioService, taskbarWidgetPreferencesStore } from '../stores';
+  import type { SessionStoreState } from '../stores/session-store';
   import { formatDurationMinutesSeconds } from '../domain/daily-stats';
   import { calculateGoalRemainingMin, type Goal, type GoalWithProgress } from '../domain/goal';
   import type { Category } from '../domain/category';
@@ -32,6 +33,8 @@
   let activeTab: PlanningTab = 'METAS';
   let expandedMilestoneIds = new Set<string>();
   let panel: 'stats' | 'history' | 'setup' | null = null;
+  let timedPause: { sessionId: string; restoreFocus: () => void } | null = null;
+  let clockButton: HTMLButtonElement | undefined;
   let goalDialog: { goal: Goal | null; milestoneId: string | null } | null = null;
   let milestoneDialog: { milestone: Milestone | null } | null = null;
   let categoryDialog: { category: Category | null } | null = null;
@@ -43,6 +46,13 @@
   let previousGoalId: string | null = null;
   let dialogTrigger: HTMLElement | null = null;
   let dialogFallback: HTMLElement | null = null;
+  let interruptionReason = '';
+
+  const timedPausePresets = [
+    { minutes: 5, label: '+5m Café' },
+    { minutes: 10, label: '+10m Respirar' },
+    { minutes: 15, label: '+15m Alongar' },
+  ];
 
   interface MenuAction {
     label: string;
@@ -58,6 +68,7 @@
     action?: () => Promise<unknown>;
     destructive?: boolean;
     confirmText?: string;
+    interruptionSessionId?: string;
   } | null = null;
 
   $: activeSession = $sessionStore.activeSession;
@@ -84,13 +95,16 @@
   let clockState: 'ready' | 'focusing' | 'paused' = 'ready';
   $: clockState = activeSession ? ($sessionStore.isPaused ? 'paused' : 'focusing') : 'ready';
   $: busy = loading || pending;
-  $: startLabel = activeSession ? 'VOLTAR AO FOCO' : selectedTarget ? `INICIAR FOCO (${durationMin} MIN)` : 'INICIAR FOCO';
+  $: ending = !!activeSession && $sessionStore.focusRemainingSec <= 0;
+  $: startLabel = selectedTarget ? `INICIAR FOCO (${durationMin} MIN)` : 'INICIAR FOCO';
+  $: canOpenTimedPause = !!activeSession && !$sessionStore.isPaused && !ending;
+  $: if (timedPause && !canPauseSession($sessionStore, timedPause.sessionId)) timedPause = null;
   $: activeGoals = $goalStore.goalsWithProgress.filter(({ goal, progress }) =>
     goal.isActive !== false && goal.status !== 'ARCHIVED' && goal.status !== 'ABANDONED' && !progress.isCompleted
   );
   $: cycleAllocatedSec = activeGoals.filter(({ goal }) => goal.type === 'CYCLE' && (goal.status ?? 'ACTIVE') === 'ACTIVE')
     .reduce((sum, { goal }) => sum + goal.targetDurationSec, 0);
-  $: hasOpenDialog = !!(goalDialog || milestoneDialog || categoryDialog || confirmation || panel);
+  $: hasOpenDialog = !!(goalDialog || milestoneDialog || categoryDialog || confirmation || panel || timedPause);
   $: hasModal = !!(goalDialog || milestoneDialog || categoryDialog || confirmation);
 
   onMount(() => { void initialize(); });
@@ -155,13 +169,32 @@
     });
   }
 
-  function openConcentration() {
-    void perform(() => windowStore.toActiveSession());
+  function canPauseSession(snapshot: SessionStoreState, sessionId: string) {
+    return snapshot.activeSession?.id === sessionId && !snapshot.isPaused && snapshot.focusRemainingSec > 0;
   }
 
-  function primaryFocusAction() {
-    if (sessionStore.getSnapshot().activeSession) openConcentration();
-    else void startFocus();
+  function openTimedPause(event: MouseEvent) {
+    const snapshot = sessionStore.getSnapshot();
+    const sessionId = snapshot.activeSession?.id;
+    if (!sessionId || busy || hasOpenDialog || !canPauseSession(snapshot, sessionId)) return;
+    const trigger = event.currentTarget as HTMLButtonElement;
+    timedPause = {
+      sessionId,
+      restoreFocus: () => {
+        void tick().then(() => {
+          if (hasOpenDialog) return;
+          const target = canPauseSession(sessionStore.getSnapshot(), sessionId) && trigger.isConnected
+            ? trigger : clockButton;
+          if (target?.isConnected) target.focus();
+        });
+      },
+    };
+  }
+
+  function startTimedPause(durationMin: number) {
+    if (!timedPause || !canPauseSession(sessionStore.getSnapshot(), timedPause.sessionId)) return;
+    timedPause = null;
+    void perform(() => sessionStore.pauseSession({ mode: 'defined', durationMin }));
   }
 
   function resumeInterrupted(id: string) {
@@ -172,12 +205,10 @@
   }
 
   function activateClock() {
-    if (sessionStore.getSnapshot().activeSession) {
-      if (sessionStore.getSnapshot().isPaused) void perform(() => sessionStore.resumeSession());
-      else void perform(() => sessionStore.pauseSession({ mode: 'arbitrary' }));
-    } else {
-      void startFocus();
-    }
+    const snapshot = sessionStore.getSnapshot();
+    if (!snapshot.activeSession) void startFocus();
+    else if (snapshot.isPaused) void perform(() => sessionStore.resumeSession());
+    else if (snapshot.focusRemainingSec > 0) void perform(() => sessionStore.pauseSession({ mode: 'arbitrary' }));
   }
 
   function finishFocus() {
@@ -188,14 +219,20 @@
   }
 
   function interruptFocus() {
+    const session = sessionStore.getSnapshot().activeSession;
+    if (!session) return;
     rememberDialogTrigger();
+    interruptionReason = '';
     confirmation = {
       title: 'INTERROMPER BLOCO',
-      message: `Interromper "${activeSession?.mission ?? 'Bloco de Foco'}"? O tempo de foco será preservado no histórico.`,
+      message: `Interromper "${session.mission}"? O tempo de foco será preservado no histórico.`,
       destructive: true,
       confirmText: 'Interromper Sessão',
+      interruptionSessionId: session.id,
       action: async () => {
-        await sessionStore.interruptSession('Interrompido via Hub');
+        const current = sessionStore.getSnapshot();
+        if (current.activeSession?.id !== session.id || current.focusRemainingSec <= 0) return;
+        await sessionStore.interruptSession(interruptionReason.trim() || 'Interrompido via Hub');
         await refreshPlanning();
       },
     };
@@ -284,18 +321,18 @@
 
   function handleKeydown(event: KeyboardEvent) {
     if (event.key === 'Escape') { if (contextMenu) { event.preventDefault(); closeContextMenu(true); } return; }
-    if (event.key !== ' ' || event.repeat || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || busy || hasOpenDialog || contextMenu) return;
+    if (event.key !== ' ' || event.repeat || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || busy || hasOpenDialog || contextMenu || sessionStore.getSnapshot().activeSession) return;
     const interactive = 'input, textarea, select, button, a, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="menu"], [role="dialog"], [role="textbox"], [role="combobox"]';
     if (event.composedPath().some(node => node instanceof Element && !!node.closest(interactive))) return;
     event.preventDefault();
-    primaryFocusAction();
+    void startFocus();
   }
   onMount(() => { const query = window.matchMedia?.('(min-width: 768px)'); const update = () => { desktopSnap = query?.matches ?? false; }; update(); query?.addEventListener('change', update); return () => query?.removeEventListener('change', update); });
 </script>
 
 <svelte:window onkeydown={handleKeydown} onclick={() => closeContextMenu()} />
 
-<main class="hub-screen relative mx-auto flex h-dvh max-h-dvh min-h-0 w-full max-w-screen-2xl flex-col overflow-hidden bg-surface-bright p-5 text-ink-black md:p-8">
+<main inert={!!timedPause} class="hub-screen relative mx-auto flex h-dvh max-h-dvh min-h-0 w-full max-w-screen-2xl flex-col overflow-hidden bg-surface-bright p-5 text-ink-black md:p-8">
   <div class="shrink-0">
   <TopBar
     availableTimeFormatted={`${$dailyStatsStore.stats.formattedRemainingEnergy} RESTANTES`}
@@ -346,11 +383,12 @@
       </div>
     {/snippet}
     <KineticClockCluster
+      bind:buttonElement={clockButton}
       formattedTime={formatDurationMinutesSeconds(activeSession ? $sessionStore.focusRemainingSec : durationMin * 60)}
       modeLabel={activeSession ? statusLabel : selectedTarget ? 'TEMPO RESTANTE FIXO' : 'BLOCO PADRÃO'}
       state={clockState}
       disabled={!initialized}
-      busy={busy}
+      busy={busy || ending}
       onActivate={activateClock}
       sessionId={activeSession?.id}
     />
@@ -364,7 +402,7 @@
       pauseElapsedSec={$sessionStore.pauseElapsedSec}
       pauseRemainingSec={$sessionStore.pauseRemainingSec}
       pauseMode={$sessionStore.pauseMode}
-      {busy}
+      busy={busy || ending}
       onUnlink={unlinkGoal}
       onFinish={finishFocus}
       onInterrupt={interruptFocus}
@@ -374,13 +412,25 @@
 
   <BottomBar
     shieldEnabled={activeSession?.shieldEnabled ?? shieldEnabled}
-    {startLabel}
+    actionLabel={activeSession ? (canOpenTimedPause ? 'PAUSA TEMPORIZADA' : null) : startLabel}
+    actionIcon={activeSession ? 'timer' : 'arrow_forward'}
     disabled={busy || !initialized}
-    onStartFocus={primaryFocusAction}
+    showStartShortcut={!activeSession}
+    onAction={activeSession ? openTimedPause : startFocus}
     onOpenStats={() => panel = 'stats'}
     onNavigate={navigate}
   />
 </main>
+
+{#if timedPause}
+  <HubPanel title="PAUSA TEMPORIZADA" restoreFocus={timedPause.restoreFocus} onClose={() => timedPause = null}>
+    <div class="flex flex-wrap gap-2">
+      {#each timedPausePresets as preset (preset.minutes)}
+        <button type="button" class="btn-press motion-reduce:active:transform-none rounded-md px-3 py-2 font-label-md text-label-md stamp-border hover:bg-surface-container" onclick={() => startTimedPause(preset.minutes)}>{preset.label}</button>
+      {/each}
+    </div>
+  </HubPanel>
+{/if}
 
 {#if panel}
   <HubPanel title={panel === 'setup' ? 'AJUSTES DO BLOCO' : panel === 'history' ? 'HISTÓRICO DE HOJE' : 'ESTATÍSTICAS DO DIA'} suspended={hasModal} onClose={() => panel = null}>
@@ -439,7 +489,7 @@
 <div use:modalFocus={{ isOpen: !!categoryDialog, label: categoryDialog?.category ? 'EDITAR CATEGORIA' : 'NOVA CATEGORIA', initialFocus: '#cat-name-input', restoreFocusTo: dialogTrigger, fallbackFocusTo: dialogFallback, onClose: () => categoryDialog = null }}>
   <NewCategoryModal isOpen={!!categoryDialog} categoryToEdit={categoryDialog?.category ?? null} onClose={() => categoryDialog = null} />
 </div>
-<div use:modalFocus={{ isOpen: !!confirmation, label: confirmation?.title ?? '', restoreFocusTo: dialogTrigger, fallbackFocusTo: dialogFallback, onClose: () => confirmation = null }}>
+<div use:modalFocus={{ isOpen: !!confirmation, label: confirmation?.title ?? '', initialFocus: confirmation?.interruptionSessionId ? '#interrupt-reason-input' : undefined, restoreFocusTo: dialogTrigger, fallbackFocusTo: dialogFallback, onClose: () => confirmation = null }}>
   <ConfirmModal
     isOpen={!!confirmation}
     title={confirmation?.title ?? ''}
@@ -449,7 +499,12 @@
     isDestructive={confirmation?.destructive ?? false}
     onConfirm={() => perform(confirmation?.action ?? (() => {}))}
     onClose={() => confirmation = null}
-  />
+  >
+    {#if confirmation?.interruptionSessionId}
+      <label for="interrupt-reason-input" class="mt-4 block font-label-md text-label-md">Motivo da Interrupção (Opcional)</label>
+      <input id="interrupt-reason-input" type="text" bind:value={interruptionReason} class="mt-1 w-full rounded-md bg-surface-container-low p-2 font-body-sm text-body-sm stamp-border focus-visible:outline-forest-dark" />
+    {/if}
+  </ConfirmModal>
 </div>
 
 <style>

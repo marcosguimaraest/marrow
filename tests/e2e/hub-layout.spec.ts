@@ -534,27 +534,22 @@ for (const viewport of hubViewports) {
     await expect(page.locator('.hub-screen')).toBeVisible();
     expect(await ring.evaluate(element => getComputedStyle(element).transform)).toBe(reducedRing.transform);
 
-    await page.getByRole('button', { name: 'VOLTAR AO FOCO' }).click();
-    await expect(page.locator('.hub-screen')).toHaveCount(0);
-    const returned = await inspectHubSession(page);
-    expect(returned.activeSession?.id).toBe(firstRun.activeSession?.id);
-    expect(returned.sessions).toHaveLength(1);
-    await page.getByRole('button', { name: 'PAUSAR SESSÃO' }).click();
-    await expect(page.getByText('PAUSA TÉCNICA', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'PAUSA TEMPORIZADA' }).click();
+    await page.getByRole('button', { name: '+10m Respirar' }).click();
+    await expect(page.getByText(/^Pausa restante:/)).toBeVisible();
     const paused = await inspectHubSession(page);
     expect(paused.isPaused).toBe(true);
     expect(paused.activeSession?.id).toBe(firstRun.activeSession?.id);
     expect(paused.sessions).toHaveLength(1);
-    await page.getByRole('button', { name: /HUB INICIAL/ }).click();
     await expect(page.locator('.hub-screen')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Retomar foco', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'VOLTAR AO FOCO' }).click();
-    await page.getByRole('button', { name: 'RETOMAR FOCO' }).click();
+    await expect(clockResume).toBeFocused();
+    await page.keyboard.press('Space');
     const resumed = await inspectHubSession(page);
     expect(resumed.isPaused).toBe(false);
     expect(resumed.activeSession?.id).toBe(firstRun.activeSession?.id);
     expect(resumed.sessions).toHaveLength(1);
-    await page.getByRole('button', { name: /HUB INICIAL/ }).click();
+    await expect(page.locator('.hub-screen')).toBeVisible();
   });
 
   test(`development preview route stays independent from fullscreen hub sizing at ${viewport.width}x${viewport.height}`, async ({ page }) => {
@@ -673,6 +668,73 @@ for (const viewport of compactDesktopViewports) {
   });
 }
 
+test('timed pause fits the Hub at 1366x768 and restores pointer and keyboard focus', async ({ page }, testInfo) => {
+  async function capture(name: string) {
+    const path = testInfo.outputPath(`${name}.png`);
+    await page.screenshot({ path });
+    await testInfo.attach(name, { path, contentType: 'image/png' });
+  }
+
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto('/');
+  const start = page.getByRole('button', { name: 'INICIAR FOCO', exact: true });
+  const setup = page.getByRole('button', { name: 'CONFIGURAR BLOCO' });
+  await setup.click();
+  await page.getByLabel('MISSÃO DO BLOCO').fill('Leitura');
+  await page.keyboard.press('Escape');
+
+  await expect(start).toBeInViewport({ ratio: 1 });
+  await capture('ready-hub');
+  const startPoint = await hittablePoint(start);
+  expect(startPoint).not.toBeNull();
+  await page.mouse.click(startPoint!.x, startPoint!.y);
+
+  const summary = page.getByRole('region', { name: 'Controles da sessão ativa' });
+  const trigger = page.getByRole('button', { name: 'PAUSA TEMPORIZADA' });
+  const pauseClock = page.getByRole('button', { name: 'Pausar foco', exact: true });
+  await expect(trigger).toBeInViewport({ ratio: 1 });
+  await expect(pauseClock).toBeInViewport({ ratio: 1 });
+  await expect(summary).toBeInViewport({ ratio: 1 });
+  expect((await centerScrollMetrics(page)).scrollTop).toBe(0);
+  await capture('running-hub');
+
+  await trigger.evaluate(element => (document.activeElement as HTMLElement)?.blur());
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const point = await hittablePoint(trigger);
+  expect(point).not.toBeNull();
+  await page.mouse.click(point!.x, point!.y);
+
+  const dialog = page.getByRole('dialog', { name: 'PAUSA TEMPORIZADA' });
+  const close = dialog.getByRole('button', { name: 'Fechar painel' });
+  const first = dialog.getByRole('button', { name: '+5m Café' });
+  const last = dialog.getByRole('button', { name: '+15m Alongar' });
+  await expect(dialog).toBeInViewport({ ratio: 1 });
+  await expect(close).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(last).toBeFocused();
+  await expect(last).toHaveCSS('outline-style', 'auto');
+  await page.keyboard.press('Tab');
+  await expect(close).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(close).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(first).toBeFocused();
+  await capture('timed-pause-panel');
+  await page.keyboard.press('Space');
+
+  const resume = page.getByRole('button', { name: 'Retomar foco', exact: true });
+  await expect(dialog).toHaveCount(0);
+  await expect(resume).toBeFocused();
+  await expect(summary).toBeInViewport({ ratio: 1 });
+  await expect(summary.getByText(/^Pausa restante:/)).toBeVisible();
+  await expect(resume).toBeInViewport({ ratio: 1 });
+  expect((await centerScrollMetrics(page)).scrollTop).toBe(0);
+  await capture('paused-hub');
+});
+
 for (const viewport of compactDesktopViewports) {
   test(`active session summary actions stay reachable at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     const longMission = 'Sessão de foco com uma missão longa para validar todos os controles do resumo central no Hub em viewport baixo';
@@ -692,10 +754,6 @@ for (const viewport of compactDesktopViewports) {
     expect(started.activeSession?.mission).toBe(longMission);
     expect(started.sessions).toHaveLength(1);
 
-    await page.getByRole('button', { name: 'VOLTAR AO FOCO' }).click();
-    await expect(page.locator('.hub-screen')).toHaveCount(0);
-    await page.getByRole('button', { name: /HUB INICIAL/ }).click();
-    await expect(page.locator('.hub-screen')).toBeVisible();
     const summary = page.getByRole('region', { name: 'Controles da sessão ativa' });
     await expect(summary).toBeVisible();
     await expect(page.getByTestId('timer-display')).toBeInViewport();
@@ -729,6 +787,7 @@ for (const viewport of compactDesktopViewports) {
     await page.mouse.click(interruptPoint!.x, interruptPoint!.y);
     const dialogHeading = page.getByRole('heading', { name: 'INTERROMPER BLOCO' });
     await expect(dialogHeading).toBeVisible();
+    await expect(page.getByLabel('Motivo da Interrupção (Opcional)')).toBeFocused();
     await page.getByRole('button', { name: 'Cancelar' }).click();
     await expect(dialogHeading).toHaveCount(0);
     const afterCancel = await inspectHubSession(page);
@@ -980,6 +1039,8 @@ for (const viewport of fullscreenViewports) {
     await expect(footerStart).toHaveAttribute('aria-label', 'INICIAR FOCO');
     await footerStart.dblclick({ delay: 60 });
     await expect(page.locator('.hub-screen')).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(footerStart).toHaveAttribute('aria-label', 'PAUSA TEMPORIZADA');
     const after = await inspectHubSession(page);
     expect(after.activeSession).not.toBeNull();
     expect(after.isPaused).toBe(false);
