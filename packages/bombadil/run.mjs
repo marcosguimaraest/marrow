@@ -341,7 +341,7 @@ function printTraceSummary(tracePath, traceWsl, runtime, { entries, violations }
   console.log(`States: ${entries.length}`);
   if (observation) {
     console.log(
-      `Observation: fixture=${observation.fixture} ready=${observation.ready} view=${observation.view} sessions=${observation.sessions?.length ?? '?'}`
+      `Observation: fixture=${observation.fixture} ready=${observation.ready} sessions=${observation.sessions?.length ?? '?'}`
     );
   }
   if (violations.length > 0) {

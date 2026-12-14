@@ -193,7 +193,7 @@
 
   <section data-component="BottomBar" aria-label="BottomBar" class="sample">
     <h2>BottomBar</h2>
-    <BottomBar {shieldEnabled} onStartFocus={() => startSession()} onOpenStats={() => report('Abrir estatísticas simuladas')} onNavigate={route => report(`Navegação simulada: ${route}`)} />
+    <BottomBar {shieldEnabled} onAction={() => startSession()} onOpenStats={() => report('Abrir estatísticas simuladas')} onNavigate={route => report(`Navegação simulada: ${route}`)} />
   </section>
 
   <section data-component="HubPanel" aria-label="HubPanel" class="sample">

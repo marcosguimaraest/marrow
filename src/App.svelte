@@ -1,9 +1,7 @@
 <script lang="ts">
   import { onMount, type Component } from 'svelte';
   import './app.css';
-  import { windowStore } from './stores';
   import ExpandedHubView from './components/ExpandedHubView.svelte';
-  import ActiveSessionView from './components/ActiveSessionView.svelte';
 
   let isPreview = $state(import.meta.env.DEV && window.location.hash === '#preview');
   let Preview = $state<Component | null>(null);
@@ -75,9 +73,7 @@
         <a href={hubHref} class="underline">Voltar ao Hub</a>
       </main>
     {/if}
-  {:else if $windowStore === 'HUB'}
-    <ExpandedHubView />
   {:else}
-    <ActiveSessionView />
+    <ExpandedHubView />
   {/if}
 </div>

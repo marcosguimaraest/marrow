@@ -64,7 +64,6 @@ function sources(): ObservationSources {
       pauseRemainingSec: 0,
       pauseMode: 'defined',
     }),
-    view: () => 'HUB',
     dailyStats: () => ({ todaySessions: [session], stats, loading: false }),
     persistedSessions: () => [session],
     categories: () => ({ categories: [category], selectedCategoryId: 'cat_study', loading: false }),
@@ -90,7 +89,6 @@ describe('Bombadil observation contract', () => {
     expect(snapshot.version).toBe(BOMBADIL_OBSERVATION_VERSION);
     expect(snapshot.fixture).toBe('interrupted-session');
     expect(snapshot.ready).toBe(true);
-    expect(snapshot.view).toBe('HUB');
     expect(snapshot.session.focusRemainingSec).toBe(1800);
     expect(snapshot.sessions).toEqual([session]);
     expect(snapshot.categories).toEqual([category]);

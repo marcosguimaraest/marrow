@@ -114,14 +114,14 @@ chmod +x ~/.local/chrome/chrome-linux64/chrome ~/.local/chrome/chrome-linux64/ch
 pnpm exec vite build --mode bombadil
 node packages/bombadil/run.mjs --spec session --fixture interrupted-session --time-limit 20s --port 4350 --width 1336 --height 768 --chrome-variant headless-shell --distro Ubuntu --skip-build
 node packages/bombadil/run.mjs --spec session --fixture session-expiry --time-limit 18s --port 4351 --width 1336 --height 768 --chrome-variant headless-shell --distro Ubuntu --skip-build
-node packages/bombadil/run.mjs --spec hub --fixture hub-dense --time-limit 16s --port 4352 --width 1336 --height 768 --chrome-variant full --distro Ubuntu --skip-build
-node packages/bombadil/run.mjs --spec hub --fixture hub-dense --time-limit 16s --port 4353 --width 1920 --height 1080 --chrome-variant full --distro Ubuntu --skip-build
+node packages/bombadil/run.mjs --spec hub --fixture hub-dense --time-limit 75s --port 4352 --width 1336 --height 768 --chrome-variant full --distro Ubuntu --skip-build
+node packages/bombadil/run.mjs --spec hub --fixture hub-dense --time-limit 75s --port 4353 --width 1920 --height 1080 --chrome-variant full --distro Ubuntu --skip-build
 node packages/bombadil/run.mjs --spec planning --fixture planning-categories --time-limit 12s --port 4354 --width 1336 --height 768 --chrome-variant full --distro Ubuntu --skip-build
 node packages/bombadil/run.mjs --spec planning --fixture planning-goals --time-limit 15s --port 4384 --width 1920 --height 1080 --chrome-variant full --distro Ubuntu --skip-build
 node packages/bombadil/run.mjs --spec planning --fixture planning-milestones --time-limit 12s --port 4356 --width 1336 --height 768 --chrome-variant full --distro Ubuntu --skip-build
 ```
 
-The runner counts reached checkpoints per fixture. The expected counts in command order are 29, 5, 67, 67, 29, 49 and 68. Inspect a failure using the saved trace and replay with the original fixture, control, browser variant, port and viewport. A controlled double-start violation reproduced. A replay of early completion diverged when a timer tick changed the next available action.
+The runner counts reached checkpoints per fixture. The expected counts in command order are 29, 6, 68, 68, 29, 49 and 68. The session suite drives the clock, timed-pause panel, interruption confirmation, summary, and history through the Hub. Inspect a failure using the saved trace and replay with the original fixture, control, browser variant, port and viewport. A controlled double-start violation reproduced. A replay of early completion diverged when a timer tick changed the next available action.
 
 ## Fixtures
 
@@ -150,8 +150,9 @@ mounting the app. When the URL contains `?bombadil=1`, the harness:
 4. marks `<html data-bombadil-ready="1" data-bombadil-fixture="...">`.
 
 `read()` returns a deeply frozen, detached snapshot of sessions, categories,
-goals, milestones, selected ids, filters, daily stats, session state, and the
-current view. It has no mutators and never exposes live store objects.
+goals, milestones, selected ids, filters, daily stats, and session state.
+Specs observe rendered Hub controls through the DOM. The API exposes only the
+read function and version.
 Production builds do not contain this module or the `__MARROW_BOMBADIL__` API.
 
 ## Exit codes

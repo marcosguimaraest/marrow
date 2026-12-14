@@ -4,15 +4,16 @@ import { mount, unmount } from 'svelte';
 import BottomBar from '../../../src/components/hub/BottomBar.svelte';
 
 describe('BottomBar (Pure Presentational)', () => {
-  it('renders a disabled controlled return action and the package version by default', () => {
+  it('renders a disabled timed pause action without a start shortcut', () => {
     const target = document.createElement('div');
-    const onStartFocus = vi.fn();
-    const comp = mount(BottomBar, { target, props: { startLabel: 'VOLTAR AO FOCO', disabled: true, onStartFocus } });
+    const onAction = vi.fn();
+    const comp = mount(BottomBar, { target, props: { actionLabel: 'PAUSA TEMPORIZADA', disabled: true, showStartShortcut: false, onAction } });
     const button = target.querySelector<HTMLButtonElement>('button.group')!;
-    expect(button.textContent).toContain('VOLTAR AO FOCO');
+    expect(button.textContent).toContain('PAUSA TEMPORIZADA');
     expect(button.disabled).toBe(true);
     button.click();
-    expect(onStartFocus).not.toHaveBeenCalled();
+    expect(onAction).not.toHaveBeenCalled();
+    expect(target.textContent).not.toContain('Iniciar foco rápido');
     expect(target.textContent).toContain('v0.1.0');
     unmount(comp);
   });
@@ -37,20 +38,20 @@ describe('BottomBar (Pure Presentational)', () => {
     unmount(comp);
   });
 
-  it('triggers onStartFocus when clicking Iniciar Foco', () => {
+  it('triggers the primary action when clicking Iniciar Foco', () => {
     const target = document.createElement('div');
-    const onStartFocus = vi.fn();
+    const onAction = vi.fn();
     const comp = mount(BottomBar, {
       target,
       props: {
-        onStartFocus,
+        onAction,
       },
     });
 
     const startBtn = target.querySelector('button.group') as HTMLButtonElement;
     expect(startBtn).not.toBeNull();
     startBtn.click();
-    expect(onStartFocus).toHaveBeenCalledTimes(1);
+    expect(onAction).toHaveBeenCalledTimes(1);
 
     unmount(comp);
   });

@@ -8,7 +8,7 @@ Returning from concentration obscured the still-running block, and starting anot
 
 ## Decision
 
-The Hub and concentration share one live session. Returning to the Hub changes views without tearing down the timer or the pause. During a session the Hub shows the clock and its controls in place of setup; `VOLTAR AO FOCO` reopens concentration. Start and same-day recovery from the Hub stay in the Hub. The service destroys any old focus timer and clears pending pause intervals before building a replacement. The [single-window redesign](2026-11-12-composable-hub-and-single-window.md) superseded PiP coexistence, commands, overlay controls and bridge state only. [Hub focus and navigation](../../../../docs/specs/hub.md#focus-and-navigation) · [Timer](../../../../docs/specs/timer.md)
+Keep one live session and let the Hub show the clock and its controls while a block is active. Start and same-day recovery use that same Hub. The service destroys any old focus timer and clears pending pause intervals before building a replacement. The single-window redesign superseded the PiP clauses. The focus-screen removal supersedes the two-view navigation clauses and keeps the shared session lifetime and cleanup rules. [Single-window redesign](2026-11-12-composable-hub-and-single-window.md) · [Focus-screen removal](../simplification/2026-12-14-remove-standalone-focus-screen.md) · [Hub focus and navigation](../../../../docs/specs/hub.md#focus-and-navigation) · [Timer](../../../../docs/specs/timer.md)
 
 ## Alternatives considered
 
@@ -16,4 +16,4 @@ The previous overlay design initially made main and widget mutually exclusive, t
 
 ## Consequences
 
-The countdown and pause stay alive through navigation and minimization. The Hub guards competing start and recovery actions and the service owns timer cleanup. [Session service](../../../../src/services/session-service.ts) · [PiP coexistence history](../../archived/architecture/2026-10-30-hub-and-pip-coexistence.md)
+The countdown and pause stay alive while the user navigates the Hub or minimizes the window. The Hub guards competing start and recovery actions and the service owns timer cleanup. [Session service](../../../../src/services/session-service.ts) · [PiP coexistence history](../../archived/architecture/2026-10-30-hub-and-pip-coexistence.md)

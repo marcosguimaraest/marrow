@@ -8,14 +8,12 @@ import type { Milestone, MilestoneWithProgress } from '../../../src/domain/miles
 import type { Session } from '../../../src/domain/session';
 import type { CategoryStoreState } from '../../../src/stores/category-store';
 import type { SessionStoreState } from '../../../src/stores/session-store';
-import type { WindowViewMode } from '../../../src/stores/window-store';
 import {
   categoryStore,
   dailyStatsStore,
   goalStore,
   milestoneStore,
   sessionStore,
-  windowStore,
 } from '../../../src/stores';
 
 export const BOMBADIL_OBSERVATION_VERSION = 1 as const;
@@ -31,7 +29,6 @@ export interface BombadilObservationSnapshot {
   readonly version: typeof BOMBADIL_OBSERVATION_VERSION;
   readonly fixture: string | null;
   readonly ready: true;
-  readonly view: WindowViewMode;
   readonly session: Readonly<SessionStoreState>;
   readonly sessions: readonly Session[];
   readonly persistedSessions: readonly Session[];
@@ -51,7 +48,6 @@ export interface BombadilObservationSnapshot {
 
 export interface ObservationSources {
   session: () => SessionStoreState;
-  view: () => WindowViewMode;
   dailyStats: () => { todaySessions: Session[]; stats: DailyStats };
   persistedSessions: () => Session[];
   categories: () => CategoryStoreState;
@@ -73,7 +69,6 @@ export interface InstallBombadilObservationOptions {
 
 const defaultSources: ObservationSources = {
   session: () => sessionStore.getSnapshot(),
-  view: () => windowStore.getView(),
   dailyStats: () => get(dailyStatsStore),
   // The browser session repository writes this snapshot before the Hub refreshes history.
   persistedSessions: () => JSON.parse(localStorage.getItem('marrow_sessions_backup') ?? '[]') as Session[],
@@ -117,7 +112,6 @@ export function createObservationSnapshot(
     version: BOMBADIL_OBSERVATION_VERSION,
     fixture,
     ready: true as const,
-    view: sources.view(),
     session: cloneJson(session),
     sessions: cloneJson(daily.todaySessions),
     persistedSessions: cloneJson(sources.persistedSessions()),

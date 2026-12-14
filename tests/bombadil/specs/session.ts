@@ -1,7 +1,7 @@
 import { always } from '@antithesishq/bombadil';
-import { extract, type Action } from '@antithesishq/bombadil/browser';
+import { extract } from '@antithesishq/bombadil/browser';
 import {
-  click, dialog, findButton, scenario, type Snapshot, type Step, typeText,
+  click, dialog, findButton, key, scenario, type Snapshot, type Step, typeText,
 } from './browser.ts';
 
 export { browserHasNoUnexpectedErrors, harnessInstalls } from './browser.ts';
@@ -9,6 +9,7 @@ export { browserHasNoUnexpectedErrors, harnessInstalls } from './browser.ts';
 const controls = '[aria-label="Controles da sessão ativa"]';
 const note = 'Mudança de prioridade';
 const historyTitle = 'HISTÓRICO DE HOJE';
+const timedPauseTitle = 'PAUSA TEMPORIZADA';
 const oldSession = 'bombadil-interrupted-1';
 const expirySession = 'bombadil-expiry-1';
 
@@ -16,42 +17,48 @@ const surface = extract(({ document, window, lastAction }) => {
   const api = (window as unknown as { __MARROW_BOMBADIL__?: { read: () => Snapshot } }).__MARROW_BOMBADIL__;
   const snapshot = api?.read();
   if (!snapshot) return null;
+  const hub = document.querySelector('.hub-screen');
   const history = dialog(document, historyTitle);
+  const timedPause = dialog(document, timedPauseTitle);
   const interruption = dialog(document, 'INTERROMPER BLOCO');
-  const reason = document.querySelector<HTMLInputElement>('#interrupt-reason-input');
+  const reason = interruption?.querySelector<HTMLInputElement>('#interrupt-reason-input');
   const historyResume = history?.querySelector('button[aria-label^="Retomar: Bombadil fixture"]') ?? null;
-  const hubControls = document.querySelector(controls);
-  const button = (name: string, root: ParentNode = document) => click(findButton(root, name));
-  const start = document.querySelector('button[aria-label^="INICIAR FOCO"]');
-  const back = document.querySelector('button[aria-label="VOLTAR AO FOCO"]');
-  const clockPause = document.querySelector('button[aria-label="Pausar foco"]');
+  const hubControls = hub?.querySelector(controls) ?? null;
+  const button = (name: string, root: ParentNode | null) => click(root && findButton(root, name));
+  const pauseTrigger = hub && findButton(hub, timedPauseTitle);
+  const clockReady = hub?.querySelector('button[aria-label="Iniciar foco"]') ?? null;
+  const clockResume = hub?.querySelector('button[aria-label="Retomar foco"]') ?? null;
+  const focused = document.activeElement;
   return {
     snapshot,
     lastAction,
     control: new URL(window.location.href).searchParams.get('control'),
     time: window.performance.now(),
-    hub: Boolean(document.querySelector('.hub-screen')),
+    hub: Boolean(hub),
     hubControls: Boolean(hubControls),
     history: Boolean(history),
     historyResumeDisabled: historyResume?.matches(':disabled') ?? false,
-    interruption: Boolean(interruption || reason),
+    timedPause: Boolean(timedPause),
+    timedPauseFocused: Boolean(timedPause && timedPause.contains(focused)),
+    pauseTriggerFocused: Boolean(pauseTrigger && pauseTrigger === focused),
+    clockFocused: Boolean(focused && (clockReady === focused || clockResume === focused)),
+    interruption: Boolean(interruption),
     reason: reason?.value ?? null,
-    reasonFocused: Boolean(reason && document.activeElement === reason),
+    reasonFocused: Boolean(reason && focused === reason),
     actions: {
-      start: click(start),
-      hub: button('HUB INICIAL'),
-      concentration: click(back),
-      definedPauses: ['+5m Café', '+10m Respirar', '+15m Alongar', 'PAUSAR SESSÃO'].map((name) => button(name)),
-      freePause: click(clockPause),
-      concentrationResume: button('RETOMAR FOCO'),
-      history: button('HISTÓRICO'),
-      closeHistory: history && button('Fechar painel', history),
+      start: click(clockReady),
+      openTimedPause: click(pauseTrigger),
+      definedPauses: ['+5m Café', '+10m Respirar', '+15m Alongar'].map((name) => button(name, timedPause)),
+      freePause: click(hub?.querySelector('button[aria-label="Pausar foco"]') ?? null),
+      resume: click(clockResume),
+      history: button('HISTÓRICO', hub),
+      closeHistory: button('Fechar painel', history),
       historyResume: click(historyResume),
-      interrupt: button('Interromper / Abortar Sessão'),
-      cancelInterrupt: button('Voltar ao Foco'),
-      reason: click(reason),
-      confirmInterrupt: button('Confirmar Interrupção'),
-      finish: button('CONCLUIR BLOCO & VOLTAR AO HUB'),
+      interrupt: button('Interromper', hubControls),
+      cancelInterrupt: button('Cancelar', interruption),
+      reason: click(reason ?? null),
+      confirmInterrupt: button('Interromper Sessão', interruption),
+      finish: button('Concluir bloco', hubControls),
     },
   };
 }).named('sessionSurface');
@@ -70,14 +77,6 @@ function sameActive(current: Surface, before: Surface) {
   return Boolean(active(current) && active(current)?.id === active(before)?.id
     && focus(current) >= focus(before) && committed(current, active(current)?.id)?.status === 'RUNNING'
     && current.snapshot.persistedSessions.length === before.snapshot.persistedSessions.length);
-}
-
-function onHub(state: Surface) {
-  return state.hub && state.snapshot.view === 'HUB';
-}
-
-function concentrating(state: Surface) {
-  return !state.hub && state.snapshot.view === 'ACTIVE_SESSION';
 }
 
 function running(state: Surface, id = active(state)?.id) {
@@ -114,7 +113,7 @@ function focusTick(name: string): SessionStep {
 }
 
 function ended(state: Surface, id: string | undefined, status: 'COMPLETED' | 'INTERRUPTED') {
-  return onHub(state) && !active(state) && !state.hubControls && Boolean(state.actions.start)
+  return state.hub && !active(state) && !state.hubControls && !state.interruption && !state.timedPause && Boolean(state.actions.start)
     && committed(state, id)?.status === status && historyRow(state, id)?.status === status;
 }
 
@@ -148,7 +147,7 @@ function resumeHistory(id: string, minimum: number): SessionStep {
   return {
     name: 'resume-history',
     offers: offer('historyResume'),
-    settled: (state) => onHub(state) && !state.history && running(state, id),
+    settled: (state) => state.hub && !state.history && running(state, id),
     check: (state, before) => {
       const former = committed(before, id);
       const resumed = committed(state, id);
@@ -165,10 +164,31 @@ const historyOpen: SessionStep = {
   check: (state) => Boolean(state.actions.historyResume && !state.historyResumeDisabled),
 };
 
+function openTimedPause(name: string): SessionStep {
+  return {
+    name, offers: offer('openTimedPause'), settled: (state) => state.timedPause,
+    check: (state, before) => state.hub && state.timedPauseFocused
+      && state.actions.definedPauses.every(Boolean) && sameActive(state, before),
+  };
+}
+
+function chooseTimedPause(name: string): SessionStep {
+  return {
+    name, offers: (state) => state.actions.definedPauses,
+    settled: (state) => timer(state).isPaused && !state.timedPause && state.clockFocused,
+    check: (state, before, action) => {
+      const text = action && typeof action === 'object' && 'Click' in action ? action.Click.fingerprint.textContent : null;
+      const seconds = Number(text?.match(/\+(\d+)m/i)?.[1]) * 60;
+      return paused('defined')(state) && sameActive(state, before)
+        && timer(state).pauseRemainingSec <= seconds && timer(state).pauseRemainingSec >= seconds - 1;
+    },
+  };
+}
+
 const sessionSteps: SessionStep[] = [
   {
     name: 'start-focus-from-hub', offers: offer('start'),
-    settled: (state) => onHub(state) && running(state),
+    settled: (state) => state.hub && running(state),
     check: (state, before) => !active(before)
       && state.snapshot.persistedSessions.length === before.snapshot.persistedSessions.length + 1
       && state.hubControls && !historyRow(state, active(state)?.id),
@@ -179,38 +199,26 @@ const sessionSteps: SessionStep[] = [
     check: (state, before) => state.historyResumeDisabled && sameActive(state, before),
   },
   { name: 'close-active-history', offers: offer('closeHistory'), settled: (state) => !state.history, check: sameActive },
+  focusTick('focus-ticks-after-history'),
+  openTimedPause('open-timed-pause'),
   {
-    name: 'return-to-focus-from-hub', offers: offer('concentration'),
-    settled: concentrating, check: sameActive,
+    name: 'escape-timed-pause-restores-trigger', offers: () => [key(27)],
+    settled: (state) => !state.timedPause && state.pauseTriggerFocused, check: sameActive,
   },
-  focusTick('focus-ticks-after-navigation'),
-  {
-    name: 'defined-pause', offers: (state) => state.actions.definedPauses,
-    settled: (state) => timer(state).isPaused,
-    check: (state, before, action) => {
-      const text = action && typeof action === 'object' && 'Click' in action ? action.Click.fingerprint.textContent : null;
-      const seconds = (Number(text?.match(/\+(\d+)m/i)?.[1]) || 10) * 60;
-      return paused('defined')(state) && sameActive(state, before)
-        && timer(state).pauseRemainingSec <= seconds && timer(state).pauseRemainingSec >= seconds - 1;
-    },
-  },
+  openTimedPause('reopen-timed-pause'),
+  chooseTimedPause('defined-pause'),
   pauseTick('defined'),
   {
-    name: 'resume-defined-pause', offers: offer('concentrationResume'),
+    name: 'resume-defined-pause', offers: offer('resume'),
     settled: (state) => !timer(state).isPaused, check: sameActive,
   },
   focusTick('focus-ticks-after-defined-pause'),
-  { name: 'hub-before-free-pause', offers: offer('hub'), settled: (state) => onHub(state) && state.hubControls, check: sameActive },
   {
     name: 'free-pause', offers: offer('freePause'), settled: (state) => timer(state).isPaused,
     check: (state, before) => paused('arbitrary')(state) && sameActive(state, before) && timer(state).pauseRemainingSec === 0,
   },
   pauseTick('arbitrary'),
-  {
-    name: 'return-to-focus-while-paused', offers: offer('concentration'), settled: concentrating,
-    check: (state, before) => sameActive(state, before) && paused('arbitrary')(state) && focus(state) === focus(before),
-  },
-  { name: 'resume-free-pause', offers: offer('concentrationResume'), settled: (state) => !timer(state).isPaused, check: sameActive },
+  { name: 'resume-free-pause', offers: offer('resume'), settled: (state) => !timer(state).isPaused, check: sameActive },
   focusTick('focus-ticks-after-free-pause'),
   { name: 'open-interruption', offers: offer('interrupt'), settled: (state) => state.interruption, check: sameActive },
   {
@@ -237,11 +245,8 @@ const sessionSteps: SessionStep[] = [
   historyOpen,
   resumeHistory(oldSession, 600),
   focusTick('resumed-history-focus-ticks'),
-  { name: 'hub-to-concentration-after-history-resume', offers: offer('concentration'), settled: concentrating, check: sameActive },
-  {
-    name: 'pause-before-early-finish', offers: (state) => state.actions.definedPauses,
-    settled: paused('defined'), check: sameActive,
-  },
+  openTimedPause('open-timed-pause-after-history-resume'),
+  chooseTimedPause('pause-before-early-finish'),
   {
     name: 'early-finish-while-paused', offers: offer('finish'),
     settled: (state) => ended(state, oldSession, 'COMPLETED'),
@@ -260,9 +265,10 @@ const expirySteps: SessionStep[] = [
   historyOpen,
   resumeHistory(expirySession, 1790),
   focusTick('expiry-focus-ticks-without-pausing'),
+  openTimedPause('open-timed-pause-before-expiry'),
   {
     name: 'natural-expiry',
-    settled: (state) => ended(state, expirySession, 'COMPLETED'),
+    settled: (state) => ended(state, expirySession, 'COMPLETED') && state.clockFocused,
     check: (state, before) => {
       const row = committed(state, expirySession)!;
       return historyAgrees(state, expirySession) && row.actualFocusSec === row.plannedDurationSec

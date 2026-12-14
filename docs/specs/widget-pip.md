@@ -4,13 +4,13 @@ The native app declares one webview window, `main`, and grants its native capabi
 
 ## Navigation
 
-- `windowStore` switches `main` between `HUB` and `ACTIVE_SESSION`. Starting a block, pausing or resuming from the clock, and recovering a same-day interruption from **HISTÓRICO** stay in the Hub. **VOLTAR AO FOCO** opens concentration for the current block.
-- Both views use the same store and session service. The [background session decision](../../.agents/notes/implemented/architecture/2026-10-30-background-session-navigation.md) explains this lifetime. Returning to the Hub, losing focus, or minimizing keeps the block alive. When the session ends, the shared flow returns to the Hub and asks the window adapter to restore `main`. [Hub](hub.md) · [Session lifecycle](sessions.md) · [Window store](../../src/stores/window-store.ts)
+- `main` hosts the Hub, which handles the active block and its controls. Development builds also offer a component catalog. [Hub](hub.md) · [App entry point](../../src/App.svelte)
+- Losing focus or minimizing keeps the block alive. When the session ends, the shared flow refreshes the Hub and asks the window adapter to restore `main`. [Background session decision](../../.agents/notes/implemented/architecture/2026-10-30-background-session-navigation.md) · [Session lifecycle](sessions.md) · [Store composition](../../src/stores/index.ts)
 
 ## Native controls
 
 - The tray offers **Abrir Marrow** and **Sair**. Left-clicking the tray icon, choosing **Abrir Marrow**, or launching a second instance unminimizes, shows, and focuses the existing `main` window. **Sair** exits the app.
-- The window adapter handles restoring and minimizing `main` from the frontend. The same view navigation works in a browser, where these native calls are skipped. The Tauri notification adapter requests a Windows notification at timer expiry when permission is available. [Window configuration](../../src-tauri/tauri.conf.json) · [Capabilities](../../src-tauri/capabilities/default.json) · [Tray and single-instance handler](../../src-tauri/src/lib.rs) · [Window adapter](../../src/infra/tauri-window-adapter.ts) · [Notification adapter](../../src/infra/tauri-notification-adapter.ts)
+- The window adapter unminimizes, shows, and focuses `main` on restore. It skips native commands in a browser. The Tauri notification adapter requests a Windows notification at timer expiry when permission is available. [Window configuration](../../src-tauri/tauri.conf.json) · [Capabilities](../../src-tauri/capabilities/default.json) · [Tray and single-instance handler](../../src-tauri/src/lib.rs) · [Window adapter](../../src/infra/tauri-window-adapter.ts) · [Notification adapter](../../src/infra/tauri-notification-adapter.ts)
 
 ## Taskbar widget
 

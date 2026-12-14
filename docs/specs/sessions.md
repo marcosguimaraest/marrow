@@ -4,10 +4,10 @@ A session records a deliberate block of focus, its planned duration, the focus a
 
 ## Lifecycle
 
-- Start writes a running record before starting the timer. Live focus and pause counters are maintained by the service. Sealing the block writes a completed record with the focus actually earned, even during a pause. Interrupting saves that focus and any interruption note.
+- Start writes a running record before starting the timer. The service maintains live focus and pause counters. Sealing the block writes a completed record with the focus actually earned, even during a pause. Interrupting saves that focus and the optional reason from the Hub confirmation. A blank field uses the Hub's default reason.
 - **HISTÓRICO** can recover an interrupted session when it belongs to the current local day and the Hub has no active session. Recovery reuses the same record and adds new focus to the previously accumulated time. The remaining countdown has a ten-second minimum.
-- On expiry the service writes the session as completed with focus equal to the planned duration, plays the completion sound, and requests a notification through the platform adapter. The shared end flow refreshes statistics, goals, and milestones and returns to the Hub.
-- Starting or recovering from **HISTÓRICO** stays in the Hub. The clock pauses and resumes an active block there. **VOLTAR AO FOCO** opens concentration for the same session. [Timer](timer.md) · [Hub](hub.md) · [Single window](widget-pip.md) · [Store composition](../../src/stores/index.ts)
+- On expiry the service writes the session as completed with focus equal to the planned duration, plays the completion sound, and requests a notification through the platform adapter. The shared end flow refreshes statistics, goals, and milestones and asks the window adapter to restore the main window.
+- The Hub handles start, pause, resume, completion, and interruption. Recovery from **HISTÓRICO** brings the same record back to the Hub clock. [Timer](timer.md) · [Hub](hub.md) · [Single window](widget-pip.md) · [Store composition](../../src/stores/index.ts)
 
 ## Local-day ledger
 

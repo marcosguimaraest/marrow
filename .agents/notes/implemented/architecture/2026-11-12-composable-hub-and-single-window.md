@@ -14,10 +14,12 @@ This decision replaces the window modes in the [original stack decision](2026-10
 
 The [minimized focus widget decision](../feature/2026-12-05-minimized-focus-widget.md) extends the native surface policy with Win32 taskbar children. The single webview and shared session remain the application boundary.
 
+The focus-screen removal supersedes navigation between the Hub and concentration inside `main`. The headless session, composable Hub, native restore behavior, and one webview still govern the app. [Focus-screen removal](../simplification/2026-12-14-remove-standalone-focus-screen.md)
+
 ## Alternatives considered
 
 Resizing the main window caused layout and keyboard-focus problems. A [separate PiP window](../../archived/architecture/2026-10-27-secondary-pip-and-window-sync.md) avoided resizing but needed IPC and duplicated presentation. The [minimalist overlay](../../archived/simplification/2026-10-28-minimal-pip-card.md) reduced controls without removing the synchronization cost. Coexistence kept the overlay visible while planning, an affordance given up with the move to one window.
 
 ## Consequences
 
-One session persists across view changes and minimization without a second webview. Components can mount with supplied state during tests and in the development preview. The Hub's cycle allocation meter derives its value from planned durations and the existing daily balance; this redesign introduced no persisted cycle capacity. The [product direction](../../../../PRODUCT.md#future-work) tracks the deferred concentration redesign and planning-dialog decomposition.
+One session persists across Hub navigation and minimization without a second webview. Components can mount with supplied state during tests and in the development preview. The Hub's cycle allocation meter derives its value from planned durations and the existing daily balance. The [product direction](../../../../PRODUCT.md#future-work) tracks the deferred planning-dialog decomposition.

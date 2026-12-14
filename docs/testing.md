@@ -63,8 +63,8 @@ A guessed path can instantiate a second store and browser fallback repository. I
 
 | Behavior | Spec and fixture |
 | --- | --- |
-| Start, pause, interrupt, resume from history or finish early | `session` with `interrupted-session`. [Session spec](../tests/bombadil/specs/session.ts) |
-| Natural expiry after resume | `session` with `session-expiry`. [Session spec](../tests/bombadil/specs/session.ts) |
+| Hub start, timed and indefinite pauses, interruption with a note, history recovery, and early completion | `session` with `interrupted-session`. [Session spec](../tests/bombadil/specs/session.ts) |
+| Natural expiry after recovery with the timed-pause panel open | `session` with `session-expiry`. [Session spec](../tests/bombadil/specs/session.ts) |
 | Dense drawer and panel scrolling, shortcuts and modal focus | `hub` with `hub-dense`. [Hub spec](../tests/bombadil/specs/hub.ts) |
 | Category, goal or milestone editing and related data invariants | `planning` with `planning-categories`, `planning-goals` or `planning-milestones` respectively. [Planning spec](../tests/bombadil/specs/planning.ts) |
 

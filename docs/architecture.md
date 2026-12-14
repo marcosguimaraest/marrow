@@ -1,13 +1,13 @@
 # Marrow architecture
 
-Marrow runs a Vite, Svelte 5, and TypeScript interface inside a Tauri 2 shell on Windows. One webview window named `main` hosts the Hub and the concentration view. The native shell also renders a companion on eligible Windows taskbars while `main` is open or minimized. [Window and taskbar contract](specs/widget-pip.md)
+Marrow runs a Vite, Svelte 5, and TypeScript interface inside a Tauri 2 shell on Windows. One webview window named `main` hosts the Hub. The native shell also renders a companion on eligible Windows taskbars while `main` is open or minimized. [Window and taskbar contract](specs/widget-pip.md)
 
 ## Startup and focus flow
 
 1. The Rust entry point launches the Tauri shell. Its configuration declares `main` and preloads `sqlite:marrow.db`. The shell registers the SQL, notification, and single-instance plugins and sets up the tray. Left-clicking the tray icon, choosing **Abrir Marrow**, or launching a second instance restores and focuses `main`. [Rust entry point](../src-tauri/src/main.rs) · [Tauri configuration](../src-tauri/tauri.conf.json) · [Tauri shell](../src-tauri/src/lib.rs) · [Window contract](specs/widget-pip.md)
-2. The frontend entry point mounts `App.svelte`. The app renders the Hub or the concentration view according to `windowStore`. The store composition root builds one session service with repositories, audio, notification, and window adapters that outlive either view. [Frontend entry point](../src/main.ts) · [App](../src/App.svelte) · [Store composition](../src/stores/index.ts)
-3. The Hub starts a block from its main action or clock. The session store delegates to `SessionService`, which saves the initial record before starting `TimerEngine`. The service publishes live timer state through the store. Starting, pausing or resuming via the Hub clock, and recovering an interrupted block from **HISTÓRICO** all stay in the Hub. **VOLTAR AO FOCO** opens concentration for the same block. [Hub entry point](../src/components/ExpandedHubView.svelte) · [Session store](../src/stores/session-store.ts) · [Session service](../src/services/session-service.ts) · [Timer engine](../src/domain/timer-engine.ts)
-4. When the timer expires, the service persists completion, plays the completion sound, and requests a notification. Its completion callback refreshes daily statistics, goals, and milestones and returns the app to the Hub. Sealing or interrupting a block early uses the session store's end callback for the same refresh and navigation. [Session repository](../src/infra/sqlite-session-repository.ts) · [Notification adapter](../src/infra/tauri-notification-adapter.ts) · [Store composition](../src/stores/index.ts)
+2. The frontend entry point mounts `App.svelte`, which renders the Hub and exposes a component catalog in development. The store composition root builds one session service with repositories, audio, and notification adapters and owns the native window adapter. [Frontend entry point](../src/main.ts) · [App](../src/App.svelte) · [Store composition](../src/stores/index.ts)
+3. The Hub starts a block from its main action or clock. The session store delegates to `SessionService`, which saves the initial record before starting `TimerEngine`. The service publishes live timer state through the store. The Hub clock pauses and resumes the block, **PAUSA TEMPORIZADA** offers timed pauses, and **HISTÓRICO** can recover an interrupted block. [Hub entry point](../src/components/ExpandedHubView.svelte) · [Session store](../src/stores/session-store.ts) · [Session service](../src/services/session-service.ts) · [Timer engine](../src/domain/timer-engine.ts)
+4. When the timer expires, the service persists completion, plays the completion sound, and requests a notification. Its completion callback refreshes daily statistics, goals, and milestones, then asks the window adapter to restore `main`. Sealing or interrupting a block early uses the session store's end callback for the same refresh and restore. [Session repository](../src/infra/sqlite-session-repository.ts) · [Notification adapter](../src/infra/tauri-notification-adapter.ts) · [Store composition](../src/stores/index.ts)
 
 ## Runtime environments
 
@@ -15,7 +15,7 @@ Marrow runs a Vite, Svelte 5, and TypeScript interface inside a Tauri 2 shell on
 | --- | --- | --- |
 | Records | Repositories use local SQLite through the Tauri SQL plugin. | The session repository uses `localStorage` with an in-memory fallback. Categories, goals, and milestones use in-memory state. |
 | Notifications | The adapter uses the native Tauri notification plugin when permission is granted. | The adapter can use the browser Notification API when available and permitted. |
-| Window controls | The window adapter restores or minimizes `main`. Rust handles tray and single-instance events. | View changes still work and native window commands are skipped. |
+| Window controls | The window adapter restores or minimizes `main`. Rust handles tray and single-instance events. | The Hub renders and native window commands are skipped. |
 | Taskbar | A Rust worker draws and maintains the native taskbar surfaces. A headless publisher sends the current focus details and local color preferences through the Tauri adapter. | Native taskbar calls are skipped. |
 
 [Record repositories](../src/infra/) · [Native permissions](../src-tauri/capabilities/default.json) · [Window adapter](../src/infra/tauri-window-adapter.ts)
@@ -40,7 +40,7 @@ Read the specs for the behavior you are changing. Types, SQL, test expectations,
 
 | Area | Specification | Main implementation |
 | --- | --- | --- |
-| View navigation, tray, and taskbar widget | [Single window](specs/widget-pip.md) | [Window store](../src/stores/window-store.ts) and [Tauri shell](../src-tauri/src/lib.rs) |
+| Main window, tray, and taskbar widget | [Single window](specs/widget-pip.md) | [Window adapter](../src/infra/tauri-window-adapter.ts) and [Tauri shell](../src-tauri/src/lib.rs) |
 | Planning, accessibility, and contained scrolling | [Hub](specs/hub.md) | [Hub container](../src/components/ExpandedHubView.svelte) |
 | Countdown and technical pauses | [Timer](specs/timer.md) | [Timer engine](../src/domain/timer-engine.ts) and [session service](../src/services/session-service.ts) |
 | Session history, local-day partitions, and completion | [Sessions](specs/sessions.md) | [Session repository](../src/infra/sqlite-session-repository.ts) and [daily statistics store](../src/stores/daily-stats-store.ts) |

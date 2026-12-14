@@ -1,14 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { writable } from 'svelte/store';
 
 let svelte: typeof import('svelte');
 let StubHub: typeof import('../src/components/hub/BrandMonument.svelte').default;
 let StubPreview: typeof import('../src/components/hub/KineticClockCluster.svelte').default;
-let StubActiveSession: typeof import('../src/components/hub/FocusSummary.svelte').default;
 let component: ReturnType<typeof import('svelte').mount> | undefined;
 let target: HTMLDivElement;
-const mode = writable<'HUB' | 'ACTIVE_SESSION'>('HUB');
 const previewImport = vi.fn();
 
 async function render(development = true) {
@@ -42,13 +39,9 @@ beforeEach(async () => {
   svelte = await import('svelte');
   StubHub = (await import('../src/components/hub/BrandMonument.svelte')).default;
   StubPreview = (await import('../src/components/hub/KineticClockCluster.svelte')).default;
-  StubActiveSession = (await import('../src/components/hub/FocusSummary.svelte')).default;
-  mode.set('HUB');
   window.history.replaceState({}, '', '/');
   previewImport.mockReset().mockResolvedValue({ default: StubPreview });
-  vi.doMock('../src/stores', () => ({ windowStore: mode }));
   vi.doMock('../src/components/ExpandedHubView.svelte', () => ({ default: StubHub }));
-  vi.doMock('../src/components/ActiveSessionView.svelte', () => ({ default: StubActiveSession }));
   vi.doMock('../src/components/preview/ComponentPreview.svelte', () => previewImport());
 });
 
@@ -69,17 +62,13 @@ describe('App development preview routing', () => {
     expect(previewImport).toHaveBeenCalledOnce();
   });
 
-  it('follows hash changes while preserving HUB and ACTIVE_SESSION routing', async () => {
+  it('returns to the Hub when leaving the development preview hash', async () => {
     await render();
     expect(hasHub()).toBe(true);
     setHash('#preview');
     await vi.waitFor(() => expect(hasPreview()).toBe(true));
-    mode.set('ACTIVE_SESSION'); svelte.flushSync();
-    expect(hasPreview()).toBe(true);
     setHash('');
-    expect(target.textContent).toContain('FOCO LIVRE');
     expect(hasPreview()).toBe(false);
-    mode.set('HUB'); svelte.flushSync();
     expect(hasHub()).toBe(true);
   });
 

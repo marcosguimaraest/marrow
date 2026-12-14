@@ -7,6 +7,7 @@
     busy?: boolean;
     onActivate?: () => void;
     sessionId?: string;
+    buttonElement?: HTMLButtonElement;
   }
 
   let {
@@ -17,6 +18,7 @@
     busy = false,
     onActivate,
     sessionId,
+    buttonElement = $bindable(),
   }: Props = $props();
 
   const descriptionId = $props.id();
@@ -38,9 +40,10 @@
   }
 </script>
 
-<div class="kinetic-clock relative w-64 h-64 md:w-80 md:h-80 flex items-center justify-center mb-6">
+<div class="kinetic-clock relative w-64 h-64 md:w-80 md:h-80 flex items-center justify-center mb-6" class:clock-in-session={state !== 'ready'}>
   {#if onActivate}
     <button
+      bind:this={buttonElement}
       type="button"
       class="clock-trigger"
       aria-label={actionLabel}
@@ -184,5 +187,14 @@
   @media (min-width: 768px) and (max-height: 760px) {
     :global(.hub-screen) .kinetic-clock { width: 13rem; height: 13rem; margin-bottom: 0.5rem; }
     :global(.hub-screen) .clock-face { width: 8.5rem; height: 8.5rem; }
+  }
+
+  @media (min-width: 768px) and (760px < height <= 800px) {
+    :global(.hub-screen) .clock-in-session { width: 13rem; height: 13rem; margin-bottom: 0.5rem; }
+    :global(.hub-screen) .clock-in-session .clock-face { width: 8.5rem; height: 8.5rem; }
+  }
+
+  @media (min-width: 768px) and (max-height: 800px) {
+    :global(.hub-screen) .clock-in-session .clock-trigger:focus-visible { outline-offset: -2px; }
   }
 </style>
