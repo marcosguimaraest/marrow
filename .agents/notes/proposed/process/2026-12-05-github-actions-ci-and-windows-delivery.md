@@ -2,6 +2,8 @@
 
 Status: proposed
 
+The [manual release decision](../../implemented/process/2026-12-14-manual-release-tag-creation.md) supersedes the tag-push trigger, tag validation, draft job write procedure, and packaging command below. The CI job layout, read-only verification and packaging, installer artifact requirements, and owner smoke before publication still apply. The local evidence below records the original implementation.
+
 ## Problem
 
 Marrow has a scoped local gate and documented test suites. The product roadmap calls for CI integration, and the repository has no GitHub Actions workflows. The objective is to verify changes to `main` and build a Windows x64 installer from a known commit, with publication under the owner's control. [Product roadmap](../../../../PRODUCT.md#future-work) · [Scoped verification decision](../../implemented/process/2026-12-04-documentation-and-scoped-verification.md) · [Test and package layout decision](../../implemented/architecture/2026-12-04-repository-test-and-package-layout.md)

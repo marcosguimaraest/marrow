@@ -4,7 +4,7 @@ name: CI
 # the scoped changed-file gate against the immutable PR base SHA; every
 # event runs the full suites on the event commit. The
 # full-checks job is also exposed through workflow_call so the release
-# workflow can verify an exact tag commit before packaging. Verification
+# workflow can verify the exact dispatch commit before packaging. Verification
 # jobs are read-only, pass no repository secrets, and pin every action.
 
 on:
