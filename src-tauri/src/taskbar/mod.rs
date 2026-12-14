@@ -1,9 +1,9 @@
 //! Native Windows taskbar focus widget.
 //!
 //! The frontend owns the session and pushes a compact state through the
-//! `set_taskbar_widget` command. This module renders a passive companion
-//! surface on every monitor that shows a taskbar while Marrow's `main` window
-//! is minimized, then clears it on restore or exit.
+//! `set_taskbar_widget` command. This module renders a companion on each eligible
+//! Explorer taskbar while Marrow's `main` window is visible, including when
+//! minimized. The surfaces clear when `main` is hidden or Marrow exits.
 //!
 //! Design constraints that shaped the implementation:
 //!

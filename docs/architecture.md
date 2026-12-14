@@ -1,6 +1,6 @@
 # Marrow architecture
 
-Marrow runs a Vite, Svelte 5, and TypeScript interface inside a Tauri 2 shell on Windows. One webview window named `main` hosts the Hub and the concentration view. The native shell also renders a companion on visible Windows taskbars while `main` is minimized. [Window and taskbar contract](specs/widget-pip.md)
+Marrow runs a Vite, Svelte 5, and TypeScript interface inside a Tauri 2 shell on Windows. One webview window named `main` hosts the Hub and the concentration view. The native shell also renders a companion on eligible Windows taskbars while `main` is open or minimized. [Window and taskbar contract](specs/widget-pip.md)
 
 ## Startup and focus flow
 
@@ -40,7 +40,7 @@ Read the specs for the behavior you are changing. Types, SQL, test expectations,
 
 | Area | Specification | Main implementation |
 | --- | --- | --- |
-| View navigation, tray, and minimized focus | [Single window](specs/widget-pip.md) | [Window store](../src/stores/window-store.ts) and [Tauri shell](../src-tauri/src/lib.rs) |
+| View navigation, tray, and taskbar widget | [Single window](specs/widget-pip.md) | [Window store](../src/stores/window-store.ts) and [Tauri shell](../src-tauri/src/lib.rs) |
 | Planning, accessibility, and contained scrolling | [Hub](specs/hub.md) | [Hub container](../src/components/ExpandedHubView.svelte) |
 | Countdown and technical pauses | [Timer](specs/timer.md) | [Timer engine](../src/domain/timer-engine.ts) and [session service](../src/services/session-service.ts) |
 | Session history, local-day partitions, and completion | [Sessions](specs/sessions.md) | [Session repository](../src/infra/sqlite-session-repository.ts) and [daily statistics store](../src/stores/daily-stats-store.ts) |
