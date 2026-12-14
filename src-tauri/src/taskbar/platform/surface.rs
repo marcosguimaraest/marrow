@@ -14,7 +14,7 @@ use windows::Win32::UI::Accessibility::UiaRootObjectId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetCapture, ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetTopWindow, GetWindow,
-    GetWindowLongPtrW, IsIconic, IsWindow, RegisterClassExW, SetWindowLongPtrW, SetWindowPos,
+    GetWindowLongPtrW, IsWindow, RegisterClassExW, SetWindowLongPtrW, SetWindowPos,
     UnregisterClassW, UpdateLayeredWindow, GWLP_USERDATA, GWL_STYLE, GW_HWNDNEXT, HTCLIENT,
     HTTRANSPARENT, HWND_TOP, MA_NOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
     ULW_ALPHA, WM_ERASEBKGND, WM_GETOBJECT, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
@@ -32,7 +32,6 @@ const CLASS_NAME: PCWSTR = w!("MarrowTaskbarWidget");
 struct CardContext {
     access: Accessibility,
     app: AppHandle,
-    main: isize,
 }
 
 pub struct WindowClass(HINSTANCE);
@@ -245,13 +244,11 @@ impl Card {
         screen: HDC,
         placement: WidgetPlacement,
         app: &AppHandle,
-        main: isize,
         label: String,
     ) -> Result<Self, String> {
         let layer = Layer::create(class, bar, screen, placement.widget, false)?;
         let context = Box::new(CardContext {
             app: app.clone(),
-            main,
             access: Accessibility::new(layer.hwnd, label),
         });
         let raw = Box::into_raw(context);
@@ -321,18 +318,12 @@ unsafe fn card_context(hwnd: HWND) -> *mut CardContext {
 }
 
 fn request_restore(context: &CardContext) {
-    if !unsafe { IsIconic(HWND(context.main as _)).as_bool() } {
-        return;
-    }
     let app = context.app.clone();
-    let main = context.main;
     // This posts to Tauri's event loop. Never wait for the GUI thread, which
     // may already be joining this worker during process shutdown.
-    let _ = context.app.run_on_main_thread(move || {
-        if unsafe { IsIconic(HWND(main as _)).as_bool() } {
-            crate::restore_main_window(&app);
-        }
-    });
+    let _ = context
+        .app
+        .run_on_main_thread(move || crate::restore_main_window(&app));
 }
 
 unsafe extern "system" fn window_proc(

@@ -17,7 +17,7 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Gdi::HDC;
 use windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, IsIconic, IsWindowVisible, PeekMessageW, TranslateMessage, MSG, PM_REMOVE,
+    DispatchMessageW, IsWindowVisible, PeekMessageW, TranslateMessage, MSG, PM_REMOVE,
     WM_DISPLAYCHANGE,
 };
 
@@ -47,8 +47,8 @@ pub struct Controller {
 }
 
 impl Controller {
-    /// Called from Tauri setup on its runtime thread. The worker receives only
-    /// the HWND value and can poll minimize state without a Wry round trip.
+    /// Called from Tauri setup on its runtime thread. The worker polls the
+    /// main HWND directly to check visibility without a Wry round trip.
     pub fn start(app: AppHandle) -> Self {
         let Some(main) = app
             .get_webview_window("main")
@@ -214,8 +214,8 @@ impl Worker {
 
     fn tick(&mut self) {
         let hwnd = HWND(self.main as _);
-        let minimized = unsafe { IsWindowVisible(hwnd).as_bool() && IsIconic(hwnd).as_bool() };
-        let Some(model) = self.model.as_ref().filter(|_| minimized) else {
+        let visible = unsafe { IsWindowVisible(hwnd).as_bool() };
+        let Some(model) = self.model.as_ref().filter(|_| visible) else {
             self.discard_display_resources();
             self.last_discovery = None;
             return;
@@ -332,15 +332,7 @@ impl Worker {
                     .as_ref()
                     .expect("widget model")
                     .accessible_label();
-                match Card::create(
-                    &self.class,
-                    bar,
-                    screen,
-                    placement,
-                    &self.app,
-                    self.main,
-                    label,
-                ) {
+                match Card::create(&self.class, bar, screen, placement, &self.app, label) {
                     Ok(card) => entry.surface.set_card(Some(card)),
                     Err(error) => report_error(bar, &error),
                 }
