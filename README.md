@@ -37,17 +37,19 @@ GitHub Actions runs scoped and full checks on pull requests to `main` and full c
 
 ### Build an installer
 
-Once the **Release** workflow is on the default branch, use **Actions** → **Release** → **Run workflow** and select the branch to build. Open the successful run and download the Windows x64 NSIS installer from **Artifacts**. Manual runs end with the artifact. [Release workflow](.github/workflows/release.yml) · [Manual workflow runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) · [Download artifacts](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
+Use **Actions** → **Release** → **Run workflow** and select the branch to build. Leave **Create release draft** unchecked. Open the successful run and download the Windows x64 NSIS installer from **Artifacts**. [Release workflow](.github/workflows/release.yml) · [Manual workflow runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) · [Download artifacts](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
 
 To build the same installer locally on Windows, install dependencies with `pnpm install --frozen-lockfile` and run the packaging command.
 
 ```sh
-pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis --no-sign -- -- --locked
+node node_modules/@tauri-apps/cli/tauri.js build --target x86_64-pc-windows-msvc --bundles nsis --no-sign -- --locked
 ```
 
 ### Prepare a release
 
-For an owner-authorized release, push a new `vMAJOR.MINOR.PATCH` tag on a commit in `main` history that contains both workflows. Use numeric version components without leading zeroes. The version must match `package.json`, `src-tauri/tauri.conf.json`, and the Marrow package in `src-tauri/Cargo.toml`. The Release workflow validates the tag and runs the full checks on the tagged commit before packaging. After a successful build, it creates a draft GitHub Release with the installer attached if the tag has no release yet. [CI workflow](.github/workflows/ci.yml) · [Release workflow](.github/workflows/release.yml)
+Commit the release version to `main` in `package.json`, `src-tauri/tauri.conf.json`, and the Marrow package in `src-tauri/Cargo.toml`. Use matching numeric `MAJOR.MINOR.PATCH` versions without leading zeroes.
+
+As the repository owner, open **Actions** → **Release** → **Run workflow**, select `main`, and check **Create release draft**. The workflow validates the version, runs the full checks, and builds the installer from the commit selected at dispatch. It then creates the `vMAJOR.MINOR.PATCH` tag at that commit and attaches the installer to a draft GitHub Release. A rerun can reuse the tag at the same commit. A tag pointing to a different commit stops the run. [CI workflow](.github/workflows/ci.yml) · [Release workflow](.github/workflows/release.yml)
 
 The owner downloads the installer attached to the draft and checks that Marrow installs, launches, and uninstalls on Windows x64. Record the smoke result before publishing the draft. [Windows smoke](docs/testing.md#windows-smoke)
 

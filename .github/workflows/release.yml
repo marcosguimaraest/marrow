@@ -1,31 +1,44 @@
 name: Release
 
-# Windows delivery. A manual dispatch builds the x64 NSIS installer as a
-# downloadable artifact and stops there. A newly created vMAJOR.MINOR.PATCH
-# tag first passes validation and the full CI checks on the exact tag
-# commit, then packages that commit; only then does the privileged draft
-# job create a draft release holding the proven installer artifact. Nothing
-# is published automatically: the owner installs and smokes the installer
-# before publishing the draft. Verification and packaging jobs are
-# read-only and pass no repository secrets; only the draft job may write,
-# and it never checks out or runs repository code.
+# A manual dispatch builds a Windows x64 installer. The owner's release
+# dispatch from main verifies and packages the event commit before the
+# draft job creates the version tag and attaches the installer to a draft.
+# Only the draft job can write to the repository. It does not check out
+# code or run the installer. The owner smokes the installer before publishing.
 
 on:
   workflow_dispatch:
-  push:
-    tags:
-      - 'v*'
+    inputs:
+      create_release:
+        description: Create release draft
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   validate:
-    name: Validate tag
-    if: ${{ github.event_name == 'push' }}
+    name: Validate release request
+    if: ${{ inputs.create_release }}
     runs-on: windows-2025
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
-      - name: Check out the tag commit with full history
+      - name: Require an owner dispatch from main
+        env:
+          EVENT_REF: ${{ github.ref }}
+          ACTOR_ID: ${{ github.actor_id }}
+          OWNER_ID: ${{ github.repository_owner_id }}
+        run: |
+          if ($env:EVENT_REF -cne 'refs/heads/main') {
+            throw 'Select the main branch to create a release draft.'
+          }
+          if (!$env:OWNER_ID -or $env:ACTOR_ID -cne $env:OWNER_ID) {
+            throw 'Only the repository owner can dispatch a release draft.'
+          }
+
+      - name: Check out the event commit with full history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -37,31 +50,15 @@ jobs:
         with:
           toolchain: '1.99.1'
 
-      - name: Validate tag, commit, and versions
+      - name: Validate commit and derive version tag
+        id: version
         env:
-          TAG_NAME: ${{ github.ref_name }}
           EVENT_SHA: ${{ github.sha }}
-          TAG_CREATED: ${{ github.event.created }}
         run: |
-          if ($env:TAG_CREATED -ne 'true') {
-            throw "Tag '$($env:TAG_NAME)' was not newly created; a moved or updated tag cannot start a release."
-          }
-          if ($env:TAG_NAME -match '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
-            $tagVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3])"
-          } else {
-            throw "Tag '$($env:TAG_NAME)' is not a canonical vMAJOR.MINOR.PATCH version."
-          }
-
-          $head = (git rev-parse 'HEAD^{commit}').Trim()
+          $head = git rev-parse 'HEAD^{commit}'
           if ($LASTEXITCODE -ne 0) { throw 'git rev-parse failed.' }
-          if ($head -ne $env:EVENT_SHA) {
+          if ($head -cne $env:EVENT_SHA) {
             throw "Checked-out commit $head does not match the event commit $($env:EVENT_SHA)."
-          }
-
-          $peeled = (git rev-list -n 1 "refs/tags/$($env:TAG_NAME)").Trim()
-          if ($LASTEXITCODE -ne 0) { throw "Cannot resolve tag '$($env:TAG_NAME)' to a commit." }
-          if ($peeled -ne $head) {
-            throw "Tag '$($env:TAG_NAME)' peels to $peeled, not the event commit $head."
           }
 
           git rev-parse --verify --quiet origin/main | Out-Null
@@ -74,28 +71,28 @@ jobs:
           }
 
           $packageVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($packageVersion -isnot [string] -or $packageVersion -notmatch '\A(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z') {
+            throw "package.json version '$packageVersion' is not a canonical MAJOR.MINOR.PATCH version."
+          }
           $tauriVersion = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
           $cargoMeta = cargo metadata --no-deps --format-version 1 --manifest-path src-tauri/Cargo.toml
           if ($LASTEXITCODE -ne 0) { throw 'cargo metadata failed.' }
           $cargoVersion = (($cargoMeta | ConvertFrom-Json).packages | Where-Object { $_.name -eq 'marrow' }).version
 
           foreach ($pair in @(
-            @('package.json', $packageVersion),
             @('src-tauri/tauri.conf.json', $tauriVersion),
             @('Cargo.toml via cargo metadata', $cargoVersion)
           )) {
-            if ($pair[1] -ne $tagVersion) {
-              throw "$($pair[0]) reports version '$($pair[1])', but tag '$($env:TAG_NAME)' is version '$tagVersion'."
+            if ($pair[1] -isnot [string] -or $pair[1] -cne $packageVersion) {
+              throw "$($pair[0]) reports version '$($pair[1])', but package.json reports '$packageVersion'."
             }
           }
-          Write-Host "Tag '$($env:TAG_NAME)' validated at commit $head (version $tagVersion)."
+          "tag=v$packageVersion" | Add-Content $env:GITHUB_OUTPUT
+          Write-Host "Release v$packageVersion validated at commit $head."
 
-  # Full checks run only for a validated tag push. A manual dispatch skips
-  # validation and checks entirely and goes straight to packaging.
   checks:
     name: Full checks
     needs: validate
-    if: ${{ !cancelled() && github.event_name == 'push' && needs.validate.result == 'success' }}
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yml
@@ -103,11 +100,8 @@ jobs:
   package:
     name: Package installer
     needs: [validate, checks]
-    # Manual dispatch packages directly. A tag push packages only after
-    # successful validation and successful same-commit full checks. The
-    # status function keeps these result checks authoritative when a
-    # needed job was skipped (manual dispatch skips validate and checks).
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || (needs.validate.result == 'success' && needs.checks.result == 'success')) }}
+    # The installer-only path deliberately skips both dependencies.
+    if: ${{ !cancelled() && (!inputs.create_release || (needs.validate.result == 'success' && needs.checks.result == 'success')) }}
     runs-on: windows-2025
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
@@ -139,18 +133,16 @@ jobs:
           toolchain: '1.99.1'
           target: 'x86_64-pc-windows-msvc'
 
-      # pnpm consumes the first `--` separator, so the doubled separator
-      # delivers `-- --locked` to the Tauri CLI, which forwards `--locked`
-      # to Cargo. With a single separator the CLI rejects `--locked` itself.
+      # Invoke Tauri directly so its single `--` reaches the CLI across pnpm shims.
       - name: Build the NSIS installer
-        run: pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis --no-sign -- -- --locked
+        run: node node_modules/@tauri-apps/cli/tauri.js build --target x86_64-pc-windows-msvc --bundles nsis --no-sign -- --locked
 
       - name: Verify exactly one nonempty installer
         id: verify
         env:
           BUNDLE_DIR: ${{ github.workspace }}/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis
         run: |
-          $installers = @(Get-ChildItem -Path $env:BUNDLE_DIR -Filter '*.exe')
+          $installers = @(Get-ChildItem -File -LiteralPath $env:BUNDLE_DIR -Filter '*.exe')
           if ($installers.Count -ne 1) {
             throw "Expected exactly one NSIS installer in the bundle directory, found $($installers.Count)."
           }
@@ -172,15 +164,14 @@ jobs:
 
   draft:
     name: Draft release
-    needs: package
-    if: ${{ !cancelled() && github.event_name == 'push' && needs.package.result == 'success' }}
+    needs: [validate, package]
+    if: ${{ inputs.create_release }}
     runs-on: windows-2025
     permissions:
       contents: write
-    # Serialize draft creation per tag; queue instead of cancelling so a
-    # rerun never races an in-flight draft creation.
+    # Serialize writes per version and let an in-flight draft job finish.
     concurrency:
-      group: release-draft-${{ github.ref_name }}
+      group: release-draft-${{ needs.validate.outputs.tag }}
       cancel-in-progress: false
     steps:
       # Fail closed unless the package job reported exactly one positive
@@ -191,7 +182,7 @@ jobs:
         env:
           ARTIFACT_ID: ${{ needs.package.outputs.artifact-id }}
         run: |
-          if ($env:ARTIFACT_ID -notmatch '^[1-9][0-9]*$') {
+          if ($env:ARTIFACT_ID -notmatch '\A[1-9][0-9]*\z') {
             throw "Package job output 'artifact-id' is missing or malformed ('$($env:ARTIFACT_ID)'); refusing to proceed without the proven artifact ID."
           }
 
@@ -207,7 +198,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG_NAME: ${{ github.ref_name }}
+          TAG_NAME: ${{ needs.validate.outputs.tag }}
           SOURCE_COMMIT: ${{ needs.package.outputs.commit }}
           EXPECTED_INSTALLER: ${{ needs.package.outputs.installer-name }}
           ARTIFACT_DIR: ${{ github.workspace }}/installer
@@ -251,9 +242,6 @@ jobs:
             }
           }
 
-          # Reconfirm the live tag still peels to the packaged commit.
-          Assert-LiveTagCommit
-
           # Find any existing release for this exact tag (case-sensitive)
           # across every page of the paginated list, which includes
           # drafts. An API failure throws above and is never mistaken for
@@ -275,7 +263,7 @@ jobs:
 
           # The downloaded artifact must hold exactly the packaged
           # installer, matched by exact (case-sensitive) name.
-          $installers = @(Get-ChildItem -Recurse -Path $env:ARTIFACT_DIR -Filter '*.exe')
+          $installers = @(Get-ChildItem -File -Recurse -LiteralPath $env:ARTIFACT_DIR -Filter '*.exe')
           if ($installers.Count -ne 1) {
             throw "Expected exactly one installer in the downloaded artifact, found $($installers.Count)."
           }
@@ -285,13 +273,27 @@ jobs:
             throw "Downloaded installer '$($installer.Name)' does not match the packaged installer '$expectedInstaller'."
           }
 
+          # Match the full ref because this API also returns longer names with the same prefix.
+          $tagRef = "refs/tags/$tag"
+          $matchingRefs = @(Get-GhJson "repos/$repo/git/matching-refs/tags/$tag" |
+            Where-Object { $_.ref -ceq $tagRef })
+          if ($matchingRefs.Count -gt 1) { throw "Ambiguous lookup for '$tagRef'." }
+          if ($matchingRefs.Count -eq 0) {
+            if ($null -ne $release) {
+              throw "Release '$tag' exists without its tag. Review the release before retrying."
+            }
+            gh api "repos/$repo/git/refs" --method POST -f "ref=$tagRef" -f "sha=$commit" | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Could not create '$tagRef' at $commit (exit $LASTEXITCODE)." }
+            Write-Host "Created '$tagRef' at $commit."
+          }
+          Assert-LiveTagCommit
+
           if ($null -eq $release) {
             # The GitHub API has no atomic expected-OID precondition for
             # creating a release, so re-verify the live tag immediately
             # before and after the create call. This narrows but cannot
             # eliminate the move race; a post-write mismatch fails the
             # job without deleting or altering the draft.
-            Assert-LiveTagCommit
             $notesPath = Join-Path $env:RUNNER_TEMP 'release-notes.txt'
             Set-Content -Path $notesPath -Value "Source commit: $commit`nInstaller: $($installer.Name)`n"
             gh release create $tag --repo $repo --draft --verify-tag --title $tag --notes-file $notesPath $installer.FullName
